@@ -2311,7 +2311,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
             }
         }
         if ((options.forceVoice || options.voice === true) && !prompt.includes('INSTRUÇÃO: Responda diretamente')) {
-            prompt = `${prompt}\n\nINSTRUÇÃO: Responda diretamente à mensagem atual de forma natural e concisa para ser falada em áudio (1 a 4 frases curtas, sem emojis, sem kaomojis, sem markdown complexo, sem listas, sem código).`;
+            prompt = `${prompt}\n\nINSTRUÇÃO: Responda diretamente à mensagem atual de forma natural e concisa para ser falada em áudio (1 a 4 frases curtas, com palavras por extenso, sem abreviações, links, emojis, kaomojis ou formatação, sem listas, sem código).`;
         }
         if (!prompt || prompt.trim().length === 0) {
             await unifiedReply('Oi! Vi sua mensagem, mas não encontrei conteúdo legível para processar.');
