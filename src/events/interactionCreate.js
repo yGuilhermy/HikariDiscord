@@ -42,11 +42,18 @@ const { handleServerAdminCommand, handleServerAdminInteraction, handleIaFerramen
 const { handleCreatorAdminCommand, handleCreatorAdminInteraction } = require('../handlers/creatorAdminHandler');
 const { buildBanListPayload, buildBanDetailPayload } = require('../handlers/banListHandler');
 const { logger } = require('../utils/logger');
+const SUPPORT_CONFIRM_ID = 'community_support_confirm';
 
 module.exports = {
     name: 'interactionCreate',
     once: false,
     async execute(interaction, client) {
+        if (config.communitySupportChannelId && interaction.channel?.parentId === config.communitySupportChannelId && interaction.isRepliable()) {
+            return interaction.reply({
+                content: 'Este tópico é reservado para o comprovante e a conversa com a administração.',
+                flags: MessageFlags.Ephemeral
+            }).catch(() => {});
+        }
         const { isBotPaused } = require('../handlers/ownerCommandHandler');
         if (isBotPaused() && !config.isOwner(interaction.user.id)) {
             if (interaction.isRepliable()) {
@@ -108,6 +115,11 @@ module.exports = {
                     }
                     return;
                 }
+            }
+            if (interaction.isButton() && interaction.customId === SUPPORT_CONFIRM_ID &&
+                fs.existsSync(path.join(__dirname, '../community/supportTickets.js'))) {
+                const { handleSupportConfirmation } = require('../community/supportTickets');
+                return await handleSupportConfirmation(interaction);
             }
             if (interaction.customId.startsWith('mem:')) {
                 const { handleMemoryInteraction } = require('../handlers/memoryPanelHandler');

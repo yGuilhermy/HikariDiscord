@@ -174,8 +174,26 @@ if (!resolvedConfig.hordeImageApiKey) {
     resolvedConfig.hordeImageApiKey = resolvedConfig.hordeApiKey || '0000000000';
 }
 
+function readSupportUrl(value) {
+    const input = value?.trim();
+    if (!input || !/^https:\/\//i.test(input)) return '';
+    try {
+        const url = new URL(input);
+        return !url.username && !url.password && url.href.length <= 512 ? url.href : '';
+    } catch {
+        return '';
+    }
+}
+
+const communityConstantsPath = path.join(__dirname, '../community/constants.js');
+const communitySupportChannelId = fs.existsSync(communityConstantsPath)
+    ? require(communityConstantsPath).CHANNELS?.SUPPORT || ''
+    : '';
+
 const config = {
     ...resolvedConfig,
+    supportUrl: readSupportUrl(process.env.SUPPORT_URL),
+    communitySupportChannelId,
     isOwner: function(id) {
         if (!id) return false;
         return this.ownerIds.includes(String(id));

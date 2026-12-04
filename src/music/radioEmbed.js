@@ -1,5 +1,7 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, escapeMarkdown } = require('discord.js');
 
+const config = require('../config');
+
 const { peekNextTrack, canGoPrevious, playedIndices } = require('./radioDatabase');
 
 function safeText(value, maxLength, fallback = '—') {
@@ -128,9 +130,11 @@ function buildRadioEmbed(session) {
 
     const row3 = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('radio_voice_toggle').setLabel(voiceModeLabel(currentVoiceMode, isHybrid)).setStyle(voiceButtonStyle(currentVoiceMode, isHybrid)),
-        new ButtonBuilder().setCustomId('radio_stream_mode').setLabel(isFast ? '⚡ Rápido' : '⚖️ Híbrido').setStyle(isFast ? ButtonStyle.Success : ButtonStyle.Secondary),
-        new ButtonBuilder().setLabel('Apoie o projeto').setURL('https://bio.site/yGuilhermy').setStyle(ButtonStyle.Link).setEmoji('💖')
+        new ButtonBuilder().setCustomId('radio_stream_mode').setLabel(isFast ? '⚡ Rápido' : '⚖️ Híbrido').setStyle(isFast ? ButtonStyle.Success : ButtonStyle.Secondary)
     );
+    if (config.supportUrl) {
+        row3.addComponents(new ButtonBuilder().setLabel('Ajude a Hikari').setURL(config.supportUrl).setStyle(ButtonStyle.Link).setEmoji('💖'));
+    }
 
     return { embeds: [embed], components: [row1, row2, row3] };
 }

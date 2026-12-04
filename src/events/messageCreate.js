@@ -115,7 +115,7 @@ module.exports = {
         return buildMessagePrompt(message, client, options);
     },
     async execute(message, client) {
-        if (message.author.bot) return;
+        if (message.author.bot || (config.communitySupportChannelId && message.channel?.parentId === config.communitySupportChannelId)) return;
 
         const { processOwnerCommand, isBotPaused } = require('../handlers/ownerCommandHandler');
         const isOwnerUser = config.isOwner(message.author.id);

@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { commands } = require('../commands/slashCommands');
+const config = require('../config');
 
 const COMMAND_GROUPS = [
     ["Conversa e ajuda", [
@@ -61,7 +62,9 @@ function getMainCategorySelectMenu(currentActive = 'home') {
         { label: '🏠 Visão Geral & Início', description: 'Apresentação principal da Hikari e novidades', value: 'home', default: currentActive === 'home' },
         { label: '🤖 Lista Geral de Comandos', description: 'Todos os comandos com menu de inspeção detalhado', value: 'commands_list', default: currentActive === 'commands_list' },
         { label: '⚖️ Regras, Segurança & AutoMod', description: 'Diretrizes de uso e moderação automática por IA', value: 'regras', default: currentActive === 'regras' },
-        { label: '✨ Criador & Apoie o Projeto', description: 'Redes sociais de yGuilhermy e apoio via LivePix', value: 'sobre', default: currentActive === 'sobre' }
+        { label: config.supportUrl ? '✨ Criador & Apoie o Projeto' : '✨ Criador & Redes Sociais',
+            description: config.supportUrl ? 'Redes sociais de yGuilhermy e apoio ao projeto' : 'Redes sociais de yGuilhermy',
+            value: 'sobre', default: currentActive === 'sobre' }
     ];
 
     return new ActionRowBuilder().addComponents(
@@ -79,17 +82,19 @@ function buildHelpHomePayload() {
         .setDescription('Bem-vindo(a) ao hub de ajuda oficial da **Hikari**!\n\nEu sou uma Agente Autônoma multifuncional para o Discord, equipada com inteligência artificial generativa, assistente de voz em chamadas, download de multimídia, busca de jogos torrent, cotações em tempo real e moderação de segurança.\n\n📖 **[Guia de comandos](https://projetohikari.com/docs/discord/comandos/)**')
         .addFields(
             { name: '🤖 Comandos & Inspeção', value: 'Explore a lista completa de comandos e selecione qualquer um no menu para ver sua sintaxe e exemplos.', inline: true },
-            { name: '⚙️ Configuração do Servidor', value: 'Administradores podem usar `/config_servidor` ou `/ia_ferramentas` para ajustar os recursos.', inline: true },
-            { name: '💖 Apoie o Projeto', value: 'Conheça as redes do criador e ajude a manter o bot no ar via **LivePix**!', inline: false }
+            { name: '⚙️ Configuração do Servidor', value: 'Administradores podem usar `/config_servidor` ou `/ia_ferramentas` para ajustar os recursos.', inline: true }
         )
         .setFooter({ text: 'Use o menu suspenso abaixo para navegar pelas seções • by yGuilhermy' })
         .setTimestamp();
 
     const linkButtons = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setLabel('Site do Projeto').setURL('https://projetohikari.com/').setStyle(ButtonStyle.Link),
-        new ButtonBuilder().setLabel('🌐 Redes Sociais').setURL('https://bio.site/yGuilhermy').setStyle(ButtonStyle.Link),
-        new ButtonBuilder().setLabel('💖 Apoiar no LivePix').setURL('https://livepix.gg/yguilhermy').setStyle(ButtonStyle.Link)
+        new ButtonBuilder().setLabel('🌐 Redes Sociais').setURL('https://bio.site/yGuilhermy').setStyle(ButtonStyle.Link)
     );
+    if (config.supportUrl) {
+        embed.addFields({ name: '💖 Apoie o Projeto', value: 'Veja como contribuir e confira os benefícios do VIP na página de apoio.' });
+        linkButtons.addComponents(new ButtonBuilder().setLabel('💖 Ajude a Hikari').setURL(config.supportUrl).setStyle(ButtonStyle.Link));
+    }
 
     return { embeds: [embed], components: [getMainCategorySelectMenu('home'), linkButtons] };
 }
@@ -197,8 +202,8 @@ function buildHelpRulesPayload(pageIndex = 0) {
 function buildHelpCreatorPayload() {
     const embed = new EmbedBuilder()
         .setColor(0x7C3AED)
-        .setTitle('✨ Criador, Redes Sociais & Apoio ao Projeto')
-        .setDescription('Conheça mais sobre o desenvolvedor da **Hikari**, acompanhe as redes sociais oficiais ou apoie o projeto para manter o bot no ar!')
+        .setTitle(config.supportUrl ? '✨ Criador, Redes Sociais & Apoio ao Projeto' : '✨ Criador & Redes Sociais')
+        .setDescription('Conheça o desenvolvedor da **Hikari** e acompanhe as redes sociais oficiais.')
         .addFields(
             {
                 name: '👨‍💻 Desenvolvedor & Autor',
@@ -207,10 +212,6 @@ function buildHelpCreatorPayload() {
             {
                 name: '🌐 Redes Sociais do Criador & Hub Central',
                 value: 'Acesse o agregador oficial de redes sociais para conferir conteúdos, vídeos, atualizações e projetos:\n👉 **[Redes Sociais do Criador](https://bio.site/yGuilhermy)**'
-            },
-            {
-                name: '💖 Apoie a Hikari pelo LivePix!',
-                value: 'Manter a infraestrutura de IA, servidores de voz e modelos generativos rodando 24/7 exige custos consideráveis. Se você gosta do projeto e quer ajudar na manutenção, envie um apoio via Pix!\n\n🎁 **[Apoiar no LivePix](https://livepix.gg/yguilhermy)**\n*Qualquer contribuição ajuda imensamente a manter a Hikari sempre online e rápida!*'
             }
         )
         .setFooter({ text: 'Hikari Project • Desenvolvido por yGuilhermy' })
@@ -218,9 +219,16 @@ function buildHelpCreatorPayload() {
 
     const linkButtons = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setLabel('🌐 Redes Sociais do Criador').setURL('https://bio.site/yGuilhermy').setStyle(ButtonStyle.Link).setEmoji('🔗'),
-        new ButtonBuilder().setLabel('💖 Apoiar no LivePix').setURL('https://livepix.gg/yguilhermy').setStyle(ButtonStyle.Link).setEmoji('🎁'),
         new ButtonBuilder().setLabel('Site do Projeto').setURL('https://projetohikari.com/').setStyle(ButtonStyle.Link).setEmoji('⭐')
     );
+
+    if (config.supportUrl) {
+        embed.addFields({
+            name: '💖 Ajude a Hikari',
+            value: 'O apoio ajuda a pagar a VPS e ampliar as cotas de IA. Veja como contribuir e confira os benefícios do VIP na página de apoio.'
+        });
+        linkButtons.addComponents(new ButtonBuilder().setLabel('💖 Ajude a Hikari').setURL(config.supportUrl).setStyle(ButtonStyle.Link).setEmoji('🎁'));
+    }
 
     return { embeds: [embed], components: [getMainCategorySelectMenu('sobre'), linkButtons] };
 }
