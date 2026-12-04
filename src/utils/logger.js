@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { createErrorReporter } = require('./errorAlerts');
 const { effort, redact, detailed, render, hookConsole: installConsole } = require('./logPolicy');
 
 const ANSI = {
@@ -103,6 +104,7 @@ let logQueue = [];
 let flushTimeout = null;
 let isFlushing = false;
 let isHooked = false;
+let errorReporter;
 
 const originalStdoutWrite = process.stdout.write.bind(process.stdout);
 const originalStderrWrite = process.stderr.write.bind(process.stderr);
@@ -179,8 +181,9 @@ function enqueueLog(category, level, text, errorStack = null, event = null, stat
     };
     printToTerminal(item);
 
-    if (!webhookUrl || effort() === 0) return;
-    logQueue.push(item);
+    if (!webhookUrl || effort() === 0 || level === 'ERROR') return;
+    const summary = render(category.tag, level, [], event, status);
+    logQueue.push({ ...item, text: summary.text, errorStack: null });
     if (!flushTimeout) flushTimeout = setTimeout(flushLogsToWebhook, 3500);
 }
 
@@ -264,7 +267,8 @@ async function flushLogsToWebhook() {
 function hookConsole() {
     if (isHooked) return;
     isHooked = true;
-    installConsole((level, args) => {
+    installConsole((level, args, method) => {
+        if (method === 'error') captureError(CATEGORIES.ERROR, args.find(value => value instanceof Error));
         const text = effort() === 2 ? cleanLegacyTags(cleanString(detailed(args))) : '';
         const prefix = typeof args[0] === 'string' ? args[0].match(/^\[[^\]]{1,32}\]/)?.[0] || '' : '';
         const category = level === 'ERROR' ? CATEGORIES.ERROR : level === 'WARN' ? CATEGORIES.WARN : detectCategory(prefix);
@@ -272,7 +276,15 @@ function hookConsole() {
     });
 }
 
-function init(url) {
+function captureError(category, error, operation, status, eventName) {
+    errorReporter?.capture({area:category.tag,error,operation,status,eventName,fallbackStack:new Error().stack});
+}
+
+function init(url, alertOptions) {
+    if (alertOptions) errorReporter = createErrorReporter({
+        ...alertOptions,
+        onFailure:message => originalStderrWrite('[ERROR] '+message+'\n')
+    });
     if (url && typeof url === 'string' && url.startsWith('http')) {
         webhookUrl = url;
     }
@@ -284,9 +296,10 @@ const logger = {
     init,
     CATEGORIES,
 
-    event(categoryName, event, details, status) {
+    event(categoryName, event, details, status, eventName) {
         const category = CATEGORIES[categoryName] || CATEGORIES.SYSTEM;
         const level = categoryName === 'ERROR' ? 'ERROR' : categoryName === 'WARN' ? 'WARN' : 'INFO';
+        if (level === 'ERROR') captureError(category, details, event, status, eventName);
         enqueueLog(category, level, effort() === 2 && details !== undefined ? detailed([details]) : '', null, event, status);
     },
 
@@ -370,6 +383,7 @@ const logger = {
         } else if (error) {
             msg = `${message}: ${typeof error === 'object' ? JSON.stringify(error) : error}`;
         }
+        captureError(cat, error);
         enqueueLog(cat, 'ERROR', msg, stack);
     }
 };

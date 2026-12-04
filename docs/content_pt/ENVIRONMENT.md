@@ -61,7 +61,9 @@ Este guia explica cada entrada do arquivo `.env` e as configurações internas d
 - **`LOCAL_LLM_URL`**: Endpoint do seu servidor local (LM Studio / Ollama). Padrão: `http://localhost:1234/v1/chat/completions`.
 - **`GEMINI_URL`**: URL da API do Gemini (OpenAI compatible).
 - **`HF_API_URL`**: Endpoint para inferência do HuggingFace.
-- **`LOG_WEBHOOK_URL`**: Webhook privado opcional de logs. Segue `LOG_EFFORT` e fica silencioso no nível 0.
+- **`LOG_WEBHOOK_URL`**: Webhook privado opcional para resumos de operação nos níveis 1 e 2.
+- **`ERROR_LOG_CHANNEL_ID`**: ID opcional de um canal privado com permissão para enviar mensagens e inserir links. Erros geram embeds com dados técnicos e menção ao dono principal configurado.
+- **`ERROR_LOG_DIR`**: Diretório local de erros. O padrão é `logs/`. O arquivo atual é `log-err-00.log`, com até cinco arquivos de 1 MiB no rodízio. A gravação e os alertas funcionam em qualquer nível de `LOG_EFFORT`.
 
 ---
 

@@ -6,6 +6,8 @@ const defaultValues = {
     discordToken: '',
     discordClientId: '',
     logWebhookUrl: '',
+    errorLogChannelId: '',
+    errorLogDir: 'logs',
     avisosWebhookUrl: '',
     prefix: '_',
     botName: 'Hikari',
@@ -54,6 +56,8 @@ const envMap = {
     DISCORD_TOKEN: 'discordToken',
     DISCORD_CLIENT_ID: 'discordClientId',
     LOG_WEBHOOK_URL: 'logWebhookUrl',
+    ERROR_LOG_CHANNEL_ID: 'errorLogChannelId',
+    ERROR_LOG_DIR: 'errorLogDir',
     AVISOS_URL: 'avisosWebhookUrl',
     PREFIX: 'prefix',
     BOT_NAME: 'botName',
@@ -193,6 +197,7 @@ const communitySupportChannelId = fs.existsSync(communityConstantsPath)
 const config = {
     ...resolvedConfig,
     supportUrl: readSupportUrl(process.env.SUPPORT_URL),
+    errorLogDir: path.resolve(__dirname, '../..', resolvedConfig.errorLogDir),
     communitySupportChannelId,
     isOwner: function(id) {
         if (!id) return false;

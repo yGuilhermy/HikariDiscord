@@ -61,7 +61,9 @@ This guide explains each entry in the `.env` file and Hikari's internal settings
 - **`LOCAL_LLM_URL`**: Endpoint of your local server (LM Studio / Ollama). Default: `http://localhost:1234/v1/chat/completions`.
 - **`GEMINI_URL`**: Gemini API URL (OpenAI compatible).
 - **`HF_API_URL`**: Hugging Face inference endpoint.
-- **`LOG_WEBHOOK_URL`**: Optional private log webhook. It follows `LOG_EFFORT` and sends nothing at level 0.
+- **`LOG_WEBHOOK_URL`**: Optional private webhook for operational summaries at levels 1 and 2.
+- **`ERROR_LOG_CHANNEL_ID`**: Optional ID of a private channel where the bot can send messages and embed links. Error embeds contain diagnostic metadata and mention the configured primary owner.
+- **`ERROR_LOG_DIR`**: Local error directory. Defaults to `logs/`. The active file is `log-err-00.log`, with up to five files capped at 1 MiB each. Error files and alerts run independently of `LOG_EFFORT`.
 
 ---
 

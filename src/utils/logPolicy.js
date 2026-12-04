@@ -4,6 +4,11 @@ const events = {
     starting: 'Iniciando a Hikari.',
     online: 'Hikari conectada e pronta.',
     fatal: 'A Hikari encontrou uma falha de inicialização ou execução.',
+    login: 'Falha ao conectar o bot ao Discord.',
+    'event-handler': 'Falha ao processar um evento do Discord.',
+    'client-error': 'O cliente Discord encontrou uma falha.',
+    'unhandled-rejection': 'Falha em tarefa assíncrona.',
+    'uncaught-exception': 'A Hikari encontrou uma exceção de execução.',
     pairing: 'Abra WhatsApp > Aparelhos conectados > Conectar aparelho e escaneie o QR.',
     disconnected: 'A plataforma encerrou a conexão.',
     restricted: 'Conexão interrompida. Confira a conta no aplicativo oficial.',
@@ -18,7 +23,7 @@ const events = {
     moderation: 'Evento de moderação registrado.'
 };
 
-const essential = new Set(['starting', 'online', 'fatal', 'pairing', 'restricted']);
+const essential = new Set(['starting', 'online', 'fatal', 'login', 'unhandled-rejection', 'uncaught-exception', 'pairing', 'restricted']);
 const privateKey = /key|token|password|secret|authorization|cookie|^arl$|^avisos_url$|webhook/i;
 
 function effort(value = process.env.LOG_EFFORT) {
@@ -60,7 +65,7 @@ function render(category, severity, args = [], event = null, status = null) {
 function hookConsole(write) {
     for (const method of ['log', 'info', 'warn', 'error', 'debug', 'trace', 'dir', 'table', 'group', 'groupCollapsed']) {
         const severity = method === 'error' || method === 'trace' ? 'ERROR' : method === 'warn' ? 'WARN' : 'INFO';
-        console[method] = (...args) => write(severity, args);
+        console[method] = (...args) => write(severity, args, method);
     }
 }
 

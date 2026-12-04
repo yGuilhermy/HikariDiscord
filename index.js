@@ -4,17 +4,22 @@ const fs = require('fs');
 const path = require('path');
 const config = require('./src/config');
 const { logger, init } = require('./src/utils/logger');
-init(config.logWebhookUrl);
+init(config.logWebhookUrl,{
+    directory:config.errorLogDir,
+    channelId:config.errorLogChannelId,
+    ownerId:config.ownerId,
+    token:config.discordToken
+});
 
 const { startActivityUpdater } = require('./src/utils/activity');
 const { setDiscordClient } = require('./src/handlers/llmHandler');
 
 process.on('unhandledRejection', (reason) => {
-    logger.event('ERROR', 'fatal', reason);
+    logger.event('ERROR', 'unhandled-rejection', reason);
 });
 
 process.on('uncaughtException', (err) => {
-    logger.event('ERROR', 'fatal', err);
+    logger.event('ERROR', 'uncaught-exception', err);
 });
 
 const client = new Client({
@@ -32,6 +37,7 @@ const client = new Client({
 });
 
 setDiscordClient(client);
+client.on('error', error => logger.event('ERROR','client-error',error));
 
 const eventsPath = path.join(__dirname, 'src/events');
 const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'));
@@ -39,15 +45,19 @@ const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'
 for (const file of eventFiles) {
     const filePath = path.join(eventsPath, file);
     const event = require(filePath);
+    const execute = async (...args) => {
+        try { await event.execute(...args, client); }
+        catch (error) { logger.event('ERROR','event-handler',error,undefined,event.name); }
+    };
     if (event.once) {
-        client.once(event.name, (...args) => event.execute(...args, client));
+        client.once(event.name, execute);
     } else {
-        client.on(event.name, (...args) => event.execute(...args, client));
+        client.on(event.name, execute);
     }
 }
 
 startActivityUpdater(client);
 
 client.login(config.discordToken).catch(err => {
-    logger.event('ERROR', 'fatal', err);
+    logger.event('ERROR', 'login', err);
 });
