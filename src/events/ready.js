@@ -1,4 +1,4 @@
-const { REST, Routes } = require('discord.js');
+const { Events, REST, Routes } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -10,7 +10,7 @@ const { logger } = require('../utils/logger');
 const config = require('../config');
 
 module.exports = {
-    name: 'ready',
+    name: Events.ClientReady,
     once: true,
     async execute(client) {
         logger.event('SYSTEM', 'online', `Sessão iniciada como ${client.user.tag} (ID: ${client.user.id})`);

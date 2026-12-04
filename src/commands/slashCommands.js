@@ -24,7 +24,7 @@ const commands = [
     setGlobalContext(
         new SlashCommandBuilder()
             .setName('memoria')
-            .setDescription('Consulte e gerencie as anotações da Hikari em um painel privado.')
+            .setDescription('[User] Consulte e gerencie as anotações da Hikari em um painel privado.')
             .addStringOption(option => option.setName('busca').setDescription('Chave ou trecho da anotação').setMaxLength(120))
     ),
     setGlobalContext(

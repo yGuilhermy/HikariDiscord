@@ -1,3 +1,5 @@
+const { stripPrivateReasoning } = require('./privateReasoning');
+const { publicCommandGuide } = require('./publicCommandGuide');
 const { toolFooter: formatToolFooter, progressEmbed } = require('./mcpPresentation');
 const { readTools, firstTools, buildBatch, readPlan, resultContext, steamPriceDependency } = require('./mcpPlan');
 const { searchRequest, usableToolReply, limitMentions, isActionPromise } = require('./conversationContext');
@@ -222,11 +224,11 @@ function buildToolsDefinition(guildId, userId = null, options = {}) {
         download_video:  'User: "Baixa esse vídeo https://www.instagram.com/reel/..."\nResponse: { "thought": "User quer baixar vídeo.", "tool": "download_video", "args": { "url": "https://www.instagram.com/reel/..." } }',
         search_game:     'User: "Arruma o torrent do GTA V"\nResponse: { "thought": "User quer jogo GTA V.", "tool": "search_game", "args": { "game_name": "Grand Theft Auto V" } }',
         search_web:      'User: "Pesquise sobre Hytale"\nResponse: { "thought": "User quer info externa (Web).", "tool": "search_web", "args": { "query": "Hytale game information news" } }\nUser: "Pesquisa na web"\nResponse: { "thought": "Pesquisar assunto anterior na web.", "tool": "search_web", "args": { "query": "assunto da conversa anterior" } }',
-        show_bot_menu:   'User: "Hikari, abra o menu interativo de ajuda por favor"\nResponse: { "thought": "User pediu explicitamente para abrir o menu visual de ajuda.", "tool": "show_bot_menu", "args": { "context": "geral" } }\nUser: "Hikari qual são suas funções?"\nResponse: { "thought": "Exibir menu interativo de funções do bot.", "tool": "show_bot_menu", "args": { "context": "geral" } }',
+        show_bot_menu:   'User: "Hikari, abra o menu interativo de ajuda por favor"\nResponse: { "thought": "User pediu explicitamente para abrir o menu visual de ajuda.", "tool": "show_bot_menu", "args": { "context": "geral" } }',
         generate_image:  'User: "gera uma imagem de um gato spacial"\nResponse: { "thought": "User quer uma imagem gerada por IA.", "tool": "generate_image", "args": { "prompt": "a space cat floating in galaxy, cinematic, detailed fur, neon lights", "negative_prompt": "nsfw, nude, explicit, gore, violence, blood, adult content, 18+, pornographic, sexual, disturbing, hentai, r18" } }',
         check_steam:     'User: "Elden Ring ta em promo na steam?"\nResponse: { "thought": "User quer saber preço de Elden Ring.", "tool": "check_steam", "args": { "game": "Elden Ring" } }',
         convert_currency:'User: "quanto ta 50 dolares em reais?"\nResponse: { "thought": "User quer converter 50 USD para BRL.", "tool": "convert_currency", "args": { "amount": 50, "from": "USD", "to": "BRL" } }',
-        get_current_music:'User: "Hikari, baixe a musica do meu status"\nResponse: { "thought": "User quer baixar música tocando no seu status.", "tool": "get_current_music", "args": { "download": true } }\nUser: "baixa a musica que o @fulano tá ouvindo"\nResponse: { "thought": "Baixar música do status de fulano.", "tool": "get_current_music", "args": { "download": true, "user": "<@fulano_id>" } }\nUser: "oq eu to escutando no status"\nResponse: { "thought": "User quer saber música do seu status.", "tool": "get_current_music", "args": { "download": true } }',
+        get_current_music:'User: "Hikari, baixe a musica do meu status"\nResponse: { "thought": "User quer baixar música tocando no seu status.", "tool": "get_current_music", "args": { "download": true } }\nUser: "baixa a musica que o @fulano tá ouvindo"\nResponse: { "thought": "Baixar música do status de fulano.", "tool": "get_current_music", "args": { "download": true, "user": "<@fulano_id>" } }\nUser: "oq eu to escutando no status"\nResponse: { "thought": "User quer saber música do seu status.", "tool": "get_current_music", "args": { "download": false } }',
         send_voice_note: 'User: "Hikari, me manda um áudio"\nResponse: { "thought": "Enviar mensagem de voz.", "tool": "send_voice_note", "args": { "text": "Oi! Tô por aqui, tudo certo por aí?" } }',
         db_read:         'User: "Quem é o seu criador e me fale sobre ele"\nResponse: { "thought": "Consultar dados do criador.", "tool": "db_read", "args": { "key": "creator_info" } }\nUser: "quem te criou?"\nResponse: { "thought": "Consultar criador.", "tool": "db_read", "args": { "key": "creator_info" } }\nUser: "Como é sua aparência física?"\nResponse: { "thought": "Consultar dados da Hikari.", "tool": "db_read", "args": { "key": "hikari_info" } }\nUser: "gere uma imagem sua"\nResponse: { "thought": "Consultar aparência para gerar imagem.", "tool": "db_read", "args": { "key": "hikari_info" } }',
         db_write:        'User: "Lembre-se que o aniversário do servidor é em outubro"\nResponse: { "thought": "Salvar data do aniversário.", "tool": "db_write", "args": { "key": "aniversario_servidor", "content": "Aniversário do servidor é em outubro" } }\nUser: "Hikari anotar no banco de dados pra fazer manutenção"\nResponse: { "thought": "Anotar manutenção.", "tool": "db_write", "args": { "key": "manutencao", "content": "fazer manutenção" } }',
@@ -244,7 +246,7 @@ function buildToolsDefinition(guildId, userId = null, options = {}) {
             exampleList += `\n${example}\n`;
         }
     }
-    return `\n--- FERRAMENTAS DISPONÍVEIS ---\nVocê tem acesso às seguintes ferramentas para executar ações reais.\nUse-as quando o usuário pedir para baixar algo, buscar um jogo ou citar um comando MCP.\n${toolList}\n--- INSTRUÇÃO DE PENSAMENTO E DECISÃO ---\nAntes de responder, ANALISE:\n1. O usuário quer apenas conversar ou uma informação que você já sabe? -> Responda apenas com texto (Sem JSON).\n2. O usuário quer uma AÇÃO ESPECÍFICA (Download, Busca Web) ou disse 'mcp de [ferramenta]'? -> Responda com JSON da ferramenta imediatamente.\n\nFORMATOS DE FERRAMENTAS (JSON):\nPara ferramenta única:\n{\n  "thought": "pensamento curto",\n  "tool": "nome_da_ferramenta",\n  "args": { ...argumentos... }\n}\n\nPara múltiplas ferramentas simultâneas e independentes:\n{\n  "thought": "pensamento curto",\n  "multi_tools": [\n    { "tool": "ferramenta_1", "args": { ... } },\n    { "tool": "ferramenta_2", "args": { ... } }\n  ]\n}\n\nREGRA CRÍTICA DE EXECUÇÃO (PARALELO VS EM CAMADAS):\n- EXECUÇÃO PARALELA (multi_tools): Se o usuário pediu ações independentes cujos argumentos você já conhece completamente de antemão (ex.: cotação do dólar e previsão do tempo em SP), chame todas no array 'multi_tools'.\n- EXECUÇÃO EM CAMADAS (SEQUENCIAL): Se uma ação depende de um dado que você ainda NÃO tem (ex.: 'pesquise o preço do Elden Ring e converta em euros' - você ainda não sabe o preço!), NUNCA invente, estime ou use placeholders para a segunda ferramenta. Chame APENAS a primeira ferramenta. O sistema executará e fornecerá o dado real na etapa seguinte, onde você poderá chamar a próxima ferramenta com o valor real obtido.\n\nEXEMPLOS:${exampleList}\nUser: "Como você está?"\nResponse: Estou bem, e você?\n\n---------------------------------------\n`;
+    return `\n--- FERRAMENTAS DISPONÍVEIS ---\nVocê tem acesso às seguintes ferramentas para executar ações reais.\nUse-as para executar os pedidos concretos do usuário.\n${toolList}\n--- INSTRUÇÃO DE PENSAMENTO E DECISÃO ---\nAntes de responder, ANALISE:\n1. Se o usuário quer conversar, entender o que você faz ou aprender a usar um recurso, responda em texto, sem JSON.\n2. Se o usuário quer que você execute uma ação concreta e você tem os dados necessários, responda com o JSON da ferramenta.\n\nFORMATOS DE FERRAMENTAS (JSON):\nPara ferramenta única:\n{\n  "thought": "pensamento curto",\n  "tool": "nome_da_ferramenta",\n  "args": { ...argumentos... }\n}\n\nPara múltiplas ferramentas simultâneas e independentes:\n{\n  "thought": "pensamento curto",\n  "multi_tools": [\n    { "tool": "ferramenta_1", "args": { ... } },\n    { "tool": "ferramenta_2", "args": { ... } }\n  ]\n}\n\nREGRA CRÍTICA DE EXECUÇÃO (PARALELO VS EM CAMADAS):\n- EXECUÇÃO PARALELA (multi_tools): Se o usuário pediu ações independentes cujos argumentos você já conhece completamente de antemão (ex.: cotação do dólar e previsão do tempo em SP), chame todas no array 'multi_tools'.\n- EXECUÇÃO EM CAMADAS (SEQUENCIAL): Se uma ação depende de um dado que você ainda NÃO tem (ex.: 'pesquise o preço do Elden Ring e converta em euros' - você ainda não sabe o preço!), NUNCA invente, estime ou use placeholders para a segunda ferramenta. Chame APENAS a primeira ferramenta. O sistema executará e fornecerá o dado real na etapa seguinte, onde você poderá chamar a próxima ferramenta com o valor real obtido.\n\nEXEMPLOS:${exampleList}\nUser: "Como você está?"\nResponse: Estou bem, e você?\n\n---------------------------------------\n`;
 }
 loadServerTools();
 const providerSettings = {
@@ -653,38 +655,37 @@ function formatRawPrompt(userPrompt, systemPrompt) {
     return `<|im_start|>system\n${systemPrompt}<|im_end|>\n<|im_start|>user\n${userPrompt}<|im_end|>\n<|im_start|>assistant\n`;
 }
 function stripThinking(text) {
-    if (!text) return text;
-    text = text.replace(/<think>[\s\S]*?<\/think>/gi, '');
-    text = text.replace(/<think>[\s\S]*/gi, '');
+    text = stripPrivateReasoning(text);
+    if (!text) return '';
     text = text.replace(/<ctrl\d+>[\s\S]*?(?=\n\n|$)/gi, '');
     text = text.replace(/<ctrl\d+>/gi, '');
     const jsonResponseKeys = ['response', 'reply', 'content', 'answer', 'text', 'resposta', 'mensagem', 'message'];
     const trimmed = text.trim();
-    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    const fencedJson = /^\x60{3}(?:json)?\s*([\s\S]+?)\s*\x60{3}$/i.exec(trimmed);
+    const envelope = fencedJson?.[1] || trimmed;
+    if (envelope.startsWith('{') && envelope.endsWith('}')) {
         try {
-            const parsed = JSON.parse(trimmed);
-            if (parsed.generate_reply) {
-                if (typeof parsed.generate_reply === 'string') return parsed.generate_reply.trim();
-                if (typeof parsed.generate_reply === 'object' && parsed.generate_reply.content) return parsed.generate_reply.content.trim();
-            }
+            const parsed = JSON.parse(envelope);
+            if (typeof parsed.generate_reply === 'string') return stripPrivateReasoning(parsed.generate_reply);
+            if (typeof parsed.generate_reply?.content === 'string') return stripPrivateReasoning(parsed.generate_reply.content);
             if (parsed.tool === 'generate_reply' || parsed.name === 'generate_reply' || parsed.action === 'generate_reply') {
-                const c = parsed.args?.content || parsed.args?.text || parsed.arguments?.content || parsed.action_input?.content || parsed.content || parsed.text;
-                if (c && typeof c === 'string') return c.trim();
+                const content = parsed.args?.content || parsed.args?.text || parsed.arguments?.content ||
+                    parsed.action_input?.content || parsed.content || parsed.text;
+                if (typeof content === 'string') return stripPrivateReasoning(content);
             }
-            if (!parsed.tool && !parsed.thought) {
+            if (!parsed.tool && !parsed.name && !parsed.action && !Array.isArray(parsed.tools) && !Array.isArray(parsed.multi_tools)) {
                 for (const key of jsonResponseKeys) {
-                    if (parsed[key] && typeof parsed[key] === 'string') {
-                        return parsed[key].trim();
-                    }
+                    if (typeof parsed[key] === 'string') return stripPrivateReasoning(parsed[key]);
                 }
+                if (['thought', 'thought_trace', 'thinking', 'analysis', 'reasoning', 'reasoning_content'].some(key => Object.hasOwn(parsed, key))) return '';
             }
-        } catch (e) {}
+        } catch (_) {}
     }
     let cleanVal = text.trim();
     const genReplyRegex = /(?:tool_code[\s\n]*)?(?:```(?:python)?[\s\n]*)?(?:print\()?\(?(?:default_api\.)?(?:generate_reply|gerar_resposta|gerar\s+resposta)(?:\(|\s+)+(?:content=)?(['"]{1,3})([\s\S]*?)\1\)?\)?(?:[\s\n]*```)?/i;
     const matchGenReply = cleanVal.match(genReplyRegex);
     if (matchGenReply) {
-        return matchGenReply[2].trim();
+        return stripPrivateReasoning(matchGenReply[2]);
     }
     const prefixRegex = /^(?:tool_code[\s\n]*)?(?:```(?:python)?[\s\n]*)?(?:print\()?\(?(?:default_api\.)?(?:generate_reply|gerar_resposta|gerar\s+resposta)(?:\(|\s+)+(?:content=)?(['"]{1,3})/i;
     const prefixMatch = cleanVal.match(prefixRegex);
@@ -694,71 +695,19 @@ function stripThinking(text) {
         const escapedQuote = quoteChar.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
         const suffixRegex = new RegExp(escapedQuote + '\\)?\\)?(?:\\s*```)?$', 'i');
         cleanVal = cleanVal.replace(suffixRegex, '');
-        return cleanVal.trim();
+        return stripPrivateReasoning(cleanVal);
     }
     const toolCodeGeneric = text.match(/^(?:tool_code[\s\n]*)?(?:```(?:python)?[\s\n]*)?(?:print\()?\(?(?:default_api\.)?(\w+)\(([^]*?)\)\)?(?:[\s\n]*```)?$/i);
     if (toolCodeGeneric) {
         return '';
     }
     text = text.replace(/(?:tool_code[\s\n]*)?(?:```(?:python)?[\s\n]*)?(?:print\()?\(?(?:default_api\.)?\w+\([^]*?\)\)?(?:[\s\n]*```)?/gi, '');
-    const mcpToolNames = ['search_game', 'search_web', 'generate_reply', 'download_audio', 'download_video', 'generate_image', 'check_steam', 'convert_currency', 'show_bot_menu', 'ia_automod', 'join_voice_call', 'leave_voice_call', 'default_api'];
-    const toolMentionRegex = new RegExp('(?:`?' + mcpToolNames.join('`?|`?') + '`?)', 'i');
-    const thinkingIndicators = /(?:usar a ferramenta|chamar a ferramenta|a resposta deve ser|a ferramenta mais adequada|o melhor seria usar|preciso (?:saber|analisar|verificar)|vou (?:usar|chamar)|devo (?:usar|chamar))\b/i;
-    if (toolMentionRegex.test(text) && thinkingIndicators.test(text)) {
-        console.log('[StripThinking] Detectado vazamento de raciocínio MCP no texto.');
-        const paragraphs = text.split(/\n\s*\n/).map(p => p.trim()).filter(p => p.length > 0);
-        if (paragraphs.length > 1) {
-            const cleanParagraphs = [];
-            for (let i = paragraphs.length - 1; i >= 0; i--) {
-                const p = paragraphs[i];
-                const hasToolRef = toolMentionRegex.test(p) && thinkingIndicators.test(p);
-                if (!hasToolRef) {
-                    cleanParagraphs.unshift(p);
-                } else {
-                    break;
-                }
-            }
-            if (cleanParagraphs.length > 0) {
-                const result = cleanParagraphs.join('\n\n').trim();
-                console.log(`[StripThinking] Extraído ${cleanParagraphs.length} parágrafos limpos de ${paragraphs.length} total.`);
-                return result;
-            }
-        }
-        const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-        for (let i = lines.length - 1; i >= 0; i--) {
-            if (!toolMentionRegex.test(lines[i]) && !thinkingIndicators.test(lines[i]) && lines[i].length > 10) {
-                console.log('[StripThinking] Extraída última linha limpa como resposta.');
-                return lines[i];
-            }
-        }
-        console.warn('[StripThinking] Não foi possível isolar raciocínio MCP. Mantendo resposta original.');
-    }
-    let clean = text.trim();
-    if (/^[\(\[\*]*\s*(?:thought|thinking|pensamento|pensamentos|thinking\s+process|racioc[íi]nio|plan|planejamento)s?[\*\)\]]*\s*:?/i.test(clean)) {
-        const labelMatch = clean.match(/[\(\[\*]*\s*(?:response|reply|resposta|fala|hikari|output|text|speech|final\s+speech)\s*[\*\)\]]*\s*:\s*([\s\S]+)$/i);
-        if (labelMatch) {
-            clean = labelMatch[1].replace(/^[\(\[\*]*\s*(?:fala|resposta|hikari|speech)\s*[\*\)\]]*\s*:\s*/i, '').trim();
-        } else {
-            const lines = clean.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-            if (lines.length > 1) {
-                let lastLine = lines[lines.length - 1];
-                lastLine = lastLine.replace(/^(?:looks good|lgtm|perfect|done|all set)[\.!\s]*/i, '');
-                lastLine = lastLine.replace(/^(?:let's go with|going with|using)\s+[^.]+[\.!\s]*/i, '');
-                const concatMatch = lastLine.match(/^(?:i'll|i will|i should|i need to|let's|so i'll|therefore|i must)\s+[\s\S]+?[\.!\?]\s*([A-Z\u00C0-\u00DC\d].*)$/i);
-                if (concatMatch) {
-                    clean = concatMatch[1].trim();
-                } else {
-                    clean = lastLine.replace(/^[\(\[\*]*\s*(?:fala|resposta|hikari|speech)\s*[\*\)\]]*\s*:\s*/i, '').trim();
-                }
-            }
-        }
-    }
-    clean = clean.replace(/^[\(\[\*]*\s*(?:gerar\s*resposta|gerar_resposta|resposta|fala|hikari|output|text|speech)\s*[\*\)\]]*\s*:\s*/i, '').trim();
+    let clean = text.trim().replace(/^[\(\[\*]*\s*(?:gerar\s*resposta|gerar_resposta|resposta|fala|hikari|output|text|speech)\s*[\*\)\]]*\s*:\s*/i, '').trim();
     const quotedMatch = clean.match(/^(['"]{1,3})([\s\S]+?)\1/);
     if (quotedMatch) {
         clean = quotedMatch[2].trim();
     }
-    return clean;
+    return stripPrivateReasoning(clean);
 }
 
 const { checkBan, addBan, removeBan, getBans, checkAutoBan, getAutoBlock, getAutoBlockMode, forbiddenKeywords } = require('./banHandler');
@@ -1358,7 +1307,8 @@ async function tryGemini(prompt, systemPrompt, options = {}) {
                             modelName: 'Gemini'
                         };
                     } else if (msg.content) {
-                        let content = msg.content;
+                        let content = stripPrivateReasoning(msg.content);
+                        if (!content) throw new Error('O modelo não retornou conteúdo público.');
                         let cleanVal = content.trim();
                         const genReplyMatch = cleanVal.match(/(?:tool_code[\s\n]*)?(?:```(?:python)?[\s\n]*)?(?:print\()?\(?(?:default_api\.)?generate_reply(?:\(|\s+)+(?:content=)?(['"]{1,3})([\s\S]*?)\1/i);
                         if (genReplyMatch) {
@@ -1381,7 +1331,7 @@ async function tryGemini(prompt, systemPrompt, options = {}) {
                                         modelName: 'Gemini'
                                     };
                                 }
-                                throw new Error('Gemini retornou tool_code como texto (formato inválido): ' + JSON.stringify(content));
+                                throw new Error('Gemini retornou tool_code em formato inválido.');
                             }
                         }
                         return {
@@ -1596,7 +1546,9 @@ VOCÊ DEVE ADERIR A ESSA NOVA PERSONA ACIMA DE TUDO.\n`;
                 }
             }
             const useNativeMCP = (provider.func === tryLocal && config.lmStudioApiKey) || (provider.func === tryGemini);
-            let effectiveSystemPrompt = baseSystemPrompt;
+            const isPublicChat = !options.radioMode || options.hybridMode;
+            let effectiveSystemPrompt = isPublicChat
+                ? publicCommandGuide + '\n\n' + baseSystemPrompt : baseSystemPrompt;
             if (!options.disableTools) {
                 if (options.radioMode && !options.hybridMode) {
                     effectiveSystemPrompt = "Você é o controlador automático do player de rádio de música (Modo Alexa).\n" +
@@ -1619,7 +1571,7 @@ VOCÊ DEVE ADERIR A ESSA NOVA PERSONA ACIMA DE TUDO.\n`;
                 } else if (provider.func === tryLocal && config.lmStudioApiKey) {
                     effectiveSystemPrompt += "\n[SYSTEM NOTICE]: You operate in STRICT TOOL MODE. You MUST ALWAYS call a tool.\n- If the user wants an action (search, download, help), use the specific tool.\n- For EVERYTHING ELSE (chat, math, questions), use the 'generate_reply' tool.\n- DO NOT output plain text. ALWAYS output a tool call.";
                 } else if (provider.func === tryGemini) {
-                    effectiveSystemPrompt += "\n[REGRAS DE FERRAMENTAS (TOOLS)]:\nVocê possui ferramentas poderosas. REGRA CRÍTICA DE OURO: Se o usuário pedir uma AÇÃO que pode ser feita por uma ferramenta, você DEVE chamar a ferramenta imediatamente. NUNCA responda com texto prometendo fazer a ação (ex: PROIBIDO dizer 'blz vou baixar', 'vou procurar', 'ok, buscando' quando houver uma ferramenta aplicável — isso é falso atendimento. Aja ou recuse, nunca prometa).\n- COMANDO UNIVERSAL MCP: Se o usuário citar 'mcp de [ferramenta]' ou 'mcp [ferramenta]' (ex: 'mcp de pesquisa para xxx', 'mcp de musica para xxx', 'mcp de imagem para xxx', 'mcp de jogo para xxx', ou apenas 'mcp de pesquisa' usando o contexto anterior), você DEVE OBRIGATORIAMENTE acionar a ferramenta correspondente em JSON sem hesitar. Se o usuário não fornecer argumento explícito, use o assunto da mensagem anterior como argumento.\n- Pediu para BAIXAR MÚSICA POR NOME/ARTISTA (sem URL)? → OBRIGATÓRIO chamar search_and_download_music com o nome. NUNCA diga que vai baixar sem chamar.\n- Pediu para VER ou BAIXAR a música do status (sua ou de outro usuário como @fulano)? → OBRIGATÓRIO chamar get_current_music (passando user se for de outro usuário).\n- Pediu para GERAR/CRIAR/DESENHAR uma imagem? → OBRIGATÓRIO chamar generate_image. Crie um prompt detalhado e criativo mesmo se o pedido for vago. Se o usuário pedir para gerar uma imagem SUA / da Hikari (ex: 'gere uma imagem sua', 'desenhe você', 'sua foto'), chame primeiro db_read com key: 'hikari_info' para consultar sua aparência oficial antes de gerar.\n- Perguntou sobre a própria Hikari (aparência física, personalidade)? → Chame db_read com key: 'hikari_info'.\n- Perguntou sobre o criador da Hikari (quem criou, sobre ele, etc.)? → Chame db_read com key: 'creator_info'.\n- CONTEXTO DE BANCO ANTES DE FALAR: Se o usuário pedir para falar por voz/áudio sobre o criador, sobre você mesma ou qualquer assunto guardado no banco de dados, você DEVE chamar SEMPRE 'db_read' PRIMEIRO para obter os dados do banco antes de sintetizar ou enviar a voz. Se o usuário perguntar em texto normal sem pedir áudio, responda normalmente em texto puro após consultar o banco.\n- Pediu para ANOTAR, SALVAR, GUARDAR ou LEMBRAR algo no banco de dados (ex: 'anotar no banco pra fazer manutenção', 'salva no banco que...', 'guarde na memória...')? → OBRIGATÓRIO chamar db_write imediatamente! Deduza uma chave curta adequada (ex: 'manutencao', 'lembrete') e use o conteúdo. NUNCA pergunte o que anotar ou prometa anotar depois; chame db_write de imediato.\n- Pediu para EDITAR, MUDAR ou ATUALIZAR anotação do banco? → Chame db_edit.\n- Pediu para APAGAR, ESQUECER ou DELETAR anotação do banco? → Chame db_delete.\n- Perguntou quais são suas funções, capacidades, recursos, comandos ou pediu menu de ajuda (ex: 'qual são suas funções?', 'quais suas funções?', 'o que você pode fazer?', 'menu de ajuda')? → OBRIGATÓRIO chamar show_bot_menu com context: 'geral'. NUNCA responda apenas em texto ou prometa abrir o menu; chame show_bot_menu de imediato.\n- Pediu para falar, mandar áudio ou responder em voz (ou se você mesma preferir e decidir espontaneamente responder por áudio/voz, tipo 'ah vou mandar um áudio dessa vez')? → Chame send_voice_note com fala natural de 1 a 4 frases curtas, sem emojis, sem kaomojis e sem código.\n- Pediu para BAIXAR áudio/vídeo e deu um link URL? → Chame download_audio ou download_video.\n- Pediu para entrar na call, canal de voz ou conversar por voz? → OBRIGATÓRIO chamar join_voice_call. Se não especificar modo, use mode: 'conversa'. Se pedir para tocar músicas ou entrar em modo rádio/música, use mode: 'radio'. Se pedir para entrar em modo híbrido ou misto, use mode: 'hibrido'.\n- Pediu para sair da call, canal de voz ou desconectar da voz? → OBRIGATÓRIO chamar leave_voice_call.\n- Dúvidas, perguntas sobre fatos, notícias, curiosidades ou pediu 'pesquisa na web' / 'busca no google'? → Chame search_web imediatamente. Se o usuário disser apenas 'pesquisa na web' sem especificar um termo novo na mensagem atual, use o tema ou pergunta da conversa recente anterior como query. Você NUNCA deve responder que não sabe, não pode ou não consegue ajudar; busque na internet se não tiver certeza absoluta do fato.\n- Pediu jogo/torrent ou para baixar/crackear qualquer jogo de PC? → Chame search_game obrigatoriamente.\n- Pediu preço na Steam? → Chame check_steam.\n- Pediu conversão de moeda/cotação? → Chame convert_currency.\n- Conversa casual sem ação (oi, piada, pergunta simples)? → Responda com texto puro direto, NUNCA chame ferramenta.\n\n[ANTI-LOOP DE CONTEXTO]: O histórico da conversa pode conter chamadas de ferramenta anteriores (como downloads de música). Isso NÃO significa que você deve chamar essas ferramentas novamente. Analise APENAS a mensagem mais recente do usuário para decidir qual ação tomar.\n\n[FORMATO DA RESPOSTA]:\n- Para texto: escreva APENAS a fala final pro usuário. Sem análise interna, sem mencionar ferramentas.\n- NUNCA escreva 'tool_code', 'print()', 'default_api.' ou código na resposta.\n- NUNCA encapsule em JSON como {\"response\": \"...\"}. Texto puro sempre.\n- NUNCA exponha qual ferramenta vai usar ou seu raciocínio de decisão.\n- NUNCA repita literalmente o que o usuário acabou de dizer nem o que você disse na mensagem anterior.";
+                    effectiveSystemPrompt += "\n[REGRAS DE FERRAMENTAS (TOOLS)]:\nAplique o guia público antes dos exemplos abaixo. Perguntas sobre capacidade, instruções de uso e exemplos recebem orientação em texto, sem ferramentas, mesmo quando citam o nome da ação. Um download exige pedido de execução e link real fornecido na mensagem ou em uma citação. REGRA CRÍTICA DE OURO: Se o usuário pedir uma AÇÃO que pode ser feita por uma ferramenta, você DEVE chamar a ferramenta imediatamente. NUNCA responda com texto prometendo fazer a ação (ex: PROIBIDO dizer 'blz vou baixar', 'vou procurar', 'ok, buscando' quando houver uma ferramenta aplicável — isso é falso atendimento. Aja ou recuse, nunca prometa).\n- Se o usuário pedir que um MCP execute uma ação, escolha a ferramenta pelo significado do pedido e use o assunto da mensagem citada quando fizer sentido.\n- Pediu para BAIXAR MÚSICA POR NOME/ARTISTA (sem URL)? → OBRIGATÓRIO chamar search_and_download_music com o nome. NUNCA diga que vai baixar sem chamar.\n- Pediu para VER ou BAIXAR a música do status (sua ou de outro usuário como @fulano)? → OBRIGATÓRIO chamar get_current_music (passando user se for de outro usuário).\n- Pediu para GERAR/CRIAR/DESENHAR uma imagem? → OBRIGATÓRIO chamar generate_image. Crie um prompt detalhado e criativo mesmo se o pedido for vago. Se o usuário pedir para gerar uma imagem SUA / da Hikari (ex: 'gere uma imagem sua', 'desenhe você', 'sua foto'), chame primeiro db_read com key: 'hikari_info' para consultar sua aparência oficial antes de gerar.\n- Perguntou sobre a própria Hikari (aparência física, personalidade)? → Chame db_read com key: 'hikari_info'.\n- Perguntou sobre o criador da Hikari (quem criou, sobre ele, etc.)? → Chame db_read com key: 'creator_info'.\n- CONTEXTO DE BANCO ANTES DE FALAR: Se o usuário pedir para falar por voz/áudio sobre o criador, sobre você mesma ou qualquer assunto guardado no banco de dados, você DEVE chamar SEMPRE 'db_read' PRIMEIRO para obter os dados do banco antes de sintetizar ou enviar a voz. Se o usuário perguntar em texto normal sem pedir áudio, responda normalmente em texto puro após consultar o banco.\n- Pediu para ANOTAR, SALVAR, GUARDAR ou LEMBRAR algo no banco de dados (ex: 'anotar no banco pra fazer manutenção', 'salva no banco que...', 'guarde na memória...')? → OBRIGATÓRIO chamar db_write imediatamente! Deduza uma chave curta adequada (ex: 'manutencao', 'lembrete') e use o conteúdo. NUNCA pergunte o que anotar ou prometa anotar depois; chame db_write de imediato.\n- Pediu para EDITAR, MUDAR ou ATUALIZAR anotação do banco? → Chame db_edit.\n- Pediu para APAGAR, ESQUECER ou DELETAR anotação do banco? → Chame db_delete.\n- Pediu explicitamente para abrir o menu interativo de ajuda? → Chame show_bot_menu com context: 'geral'. Perguntas sobre recursos, disponibilidade ou instruções de uso pedem uma resposta em texto.\n- Pediu para falar, mandar áudio ou responder em voz (ou se você mesma preferir e decidir espontaneamente responder por áudio/voz, tipo 'ah vou mandar um áudio dessa vez')? → Chame send_voice_note com fala natural de 1 a 4 frases curtas, sem emojis, sem kaomojis e sem código.\n- Pediu para BAIXAR áudio/vídeo e deu um link URL? → Chame download_audio ou download_video.\n- Pediu para entrar na call, canal de voz ou conversar por voz? → OBRIGATÓRIO chamar join_voice_call. Se não especificar modo, use mode: 'conversa'. Se pedir para tocar músicas ou entrar em modo rádio/música, use mode: 'radio'. Se pedir para entrar em modo híbrido ou misto, use mode: 'hibrido'.\n- Pediu para sair da call, canal de voz ou desconectar da voz? → OBRIGATÓRIO chamar leave_voice_call.\n- Para pesquisar a pedido do usuário ou confirmar informações externas recentes, use search_web. Se o usuário disser apenas 'pesquisa na web' sem especificar um termo novo na mensagem atual, use o tema ou pergunta da conversa recente anterior como query. Você NUNCA deve responder que não sabe, não pode ou não consegue ajudar; busque na internet se não tiver certeza absoluta do fato.\n- Pediu jogo/torrent ou para baixar/crackear qualquer jogo de PC? → Chame search_game obrigatoriamente.\n- Pediu preço na Steam? → Chame check_steam.\n- Pediu conversão de moeda/cotação? → Chame convert_currency.\n- Conversa casual sem ação (oi, piada, pergunta simples)? → Responda com texto puro direto, NUNCA chame ferramenta.\n\n[ANTI-LOOP DE CONTEXTO]: O histórico da conversa pode conter chamadas de ferramenta anteriores (como downloads de música). Isso NÃO significa que você deve chamar essas ferramentas novamente. Analise APENAS a mensagem mais recente do usuário para decidir qual ação tomar.\n\n[FORMATO DA RESPOSTA]:\n- Para texto: escreva APENAS a fala final pro usuário. Sem análise interna, sem mencionar ferramentas.\n- NUNCA escreva 'tool_code', 'print()', 'default_api.' ou código na resposta.\n- NUNCA encapsule em JSON como {\"response\": \"...\"}. Texto puro sempre.\n- NUNCA exponha qual ferramenta vai usar ou seu raciocínio de decisão.\n- NUNCA repita literalmente o que o usuário acabou de dizer nem o que você disse na mensagem anterior.";
                 } else {
                     effectiveSystemPrompt += buildToolsDefinition(guildId, options.userId || null, options);
                 }
@@ -1643,6 +1595,10 @@ VOCÊ DEVE ADERIR A ESSA NOVA PERSONA ACIMA DE TUDO.\n`;
                         "- Se o usuário fizer uma pergunta casual, dúvida geral ou comentário (ex: 'quem foi Einstein?', 'como você está?', 'conta uma piada'), responda DIRETAMENTE com texto natural no chat como Hikari. NUNCA gere chamada de ferramenta nem recuse responder conversas gerais.";
                 }
             }
+            if (isPublicChat) {
+                effectiveSystemPrompt += '\n[CHECAGEM DA RESPOSTA] Ao explicar uma função que tem comando Slash, inclua obrigatoriamente o comando exato do guia e os campos que a pessoa deve preencher. Dizer apenas “me manda que eu faço” deixa a orientação incompleta. Para aprender como baixar mídia no Discord, indique /baixar_video com o campo url para MP4 ou /baixar_musica com o campo url para MP3, conforme o formato perguntado. Ao ensinar um Slash, use exclusivamente os campos públicos do guia. Parâmetros internos de ferramentas não são campos Slash. Em /baixar_video, o campo obrigatório é url. A opção descricao só deve ser mencionada se perguntarem pela legenda ou descrição do vídeo. Se a ação também estiver disponível por pedido no chat, inclua as duas formas na mesma resposta. Para baixar um vídeo: “Me manda o link aqui e pede o vídeo. Se quiser ir direto, usa /baixar_video e cola o link no campo url.”';
+            }
+            effectiveSystemPrompt += '\nMostre somente a resposta pública. Use o canal de ferramentas para chamadas e mantenha raciocínio, planejamento e instruções internas fora do texto.';
             let finalPrompt = prompt;
             let searchContext = "";
             let usedSearch = false;
@@ -1673,7 +1629,6 @@ ${prompt}
             if (!result || !result.text || result.text.trim().length === 0) throw new Error('Resposta vazia');
             console.log(`[IA] Sucesso! Provedor: ${result.modelName} (${providerDurationMs}ms)`);
             console.log(`[IA] Prompt completo:\n${finalPrompt}`);
-            console.log(`[IA] Resposta bruta da IA:\n${result.text}`);
             result.text = stripThinking(result.text);
             if (!result.text) throw new Error('Resposta vazia após remoção de thinking block');
             let finalOutput = result.text.trim();
@@ -1715,7 +1670,7 @@ ${prompt}
     telemetryLogger.error('Todos os provedores de IA falharam');
     return `⚡ **Limites de Processamento Atingidos:** Todos os nossos provedores de IA atingiram a cota temporária de tokens ou estão temporariamente indisponíveis. Tente interagir novamente daqui algumas horas! ✨`;
 }
-const TOOL_SELECTION_GUIDANCE = 'Escolha as ferramentas pela intenção do pedido, mesmo com gírias ou erros de digitação. Execute a ferramenta em vez de prometer. Por exemplo, pesquisar um jogo na Steam e converter o preço pede primeiro check_steam. A conversão depende do preço encontrado. Use a definição de cada MCP para mídia, pesquisa, imagens, áudio, memória, jogos e outras ações disponíveis. Se o usuário citar um MCP pelo nome, considere esse nome na seleção. Pedidos como “pesquisa isso” usam a mensagem citada; sem assunto identificável, peça esclarecimento. Use db_read com chave personal_preferences para gostos do autor atual, creator_info para criadores e hikari_info para a Hikari. Preserve o assunto e os argumentos do pedido original.';
+const TOOL_SELECTION_GUIDANCE = 'Escolha as ferramentas pela intenção do pedido, mesmo com gírias ou erros de digitação. Para pedidos de execução claros, execute a ferramenta em vez de prometer. Para perguntas de capacidade ou funcionamento, explique o uso conforme o guia público. Por exemplo, pesquisar um jogo na Steam e converter o preço pede primeiro check_steam. A conversão depende do preço encontrado. Use a definição de cada MCP para mídia, pesquisa, imagens, áudio, memória, jogos e outras ações disponíveis. Se o usuário citar um MCP pelo nome, considere esse nome na seleção. Pedidos como “pesquisa isso” usam a mensagem citada; sem assunto identificável, peça esclarecimento. Use db_read com chave personal_preferences para gostos do autor atual, creator_info para criadores e hikari_info para a Hikari. Preserve o assunto e os argumentos do pedido original.';
 const MEMORY_MUTATIONS = new Set(['db_write', 'db_edit', 'db_delete']);
 
 async function executeAgentLoop(initialTools, initialThought, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName) {
@@ -1973,7 +1928,7 @@ Quando uma ação depender do resultado de outra, peça agora somente a ação q
         });
         const plan = readPlan(stripThinking(evaluation));
         if (!plan.tools) {
-            synthesizedText = usableToolReply(plan.text);
+            synthesizedText = usableToolReply(stripPrivateReasoning(plan.text));
             break;
         }
         const remaining = MAX_TOOL_CALLS - executedToolsList.length;
@@ -2058,7 +2013,7 @@ Responda APENAS com texto puro diretamente ao usuário. NÃO use ferramentas, N�
         try {
             const { generateAndSendVoiceMessage, synthesizeVoiceAudio } = require('../services/ttsService');
             const { registerBotAudio } = require('./audioTranscriptionHandler');
-            const spoken = typeof voiceSpokenText === 'string' ? voiceSpokenText : synthesizedText.split('\n-#')[0].slice(0, 300);
+            const spoken = stripPrivateReasoning(voiceSpokenText) || synthesizedText.split('\n-#')[0].slice(0, 300);
             const targetChannel = interaction.channel;
             const replyTargetId = (type === 'mention' && interaction.id) ? interaction.id : null;
             const voiceResult = await generateAndSendVoiceMessage(spoken, targetChannel, replyTargetId);
@@ -2427,7 +2382,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                 );
                 if (!isValidToolOrResponseJson && (rawResponse.includes('[Tool Use:') || thoughtLeakRegex.test(rawResponse) || /tool_code[\s\n]*(?:```)?/i.test(rawResponse))) {
                     isBlocked = true;
-                    console.error('[SECURITY BLOCK] Bloqueado vazamento de Tool Use/JSON Raw/tool_code:\n', rawResponse);
+                    console.error('[SECURITY BLOCK] Bloqueado formato interno da ferramenta.');
                 } else if (rawResponse.includes('{') && !parsedJsonCheck) {
                     isBlocked = true;
                     console.error('[PARSER ERROR] JSON malformado detectado na resposta da IA:\n', rawResponse);
@@ -2452,7 +2407,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
         if (!options.radioMode && !options.disableTools) {
             const rawHasJson = /\{[\s\S]*\}/.test(rawResponse);
             if (dispatchExplicitly && isActionPromise(readPlan(rawResponse).text)) {
-                const retry = await generateResponse(`${routingPrompt}\n\nExecute agora a ferramenta necessária para atender ao pedido original. Retorne apenas uma chamada de ferramenta válida, com argumentos. Se faltar um dado, não invente.`, channelId, {
+                const retry = await generateResponse(`${routingPrompt}\n\nRevise a intenção do pedido original. Se a pessoa pediu uma ação concreta e os dados estão presentes, retorne a chamada da ferramenta. Se a pessoa quer orientação, responda em texto com a instrução. Se faltar dado indispensável, faça uma pergunta curta. Entregue a ação, a explicação ou a pergunta, sem prometer fazer depois.`, channelId, {
                     ...options, userId, guildId: options.guildId || guildId, allowSearch: false
                 });
                 const plan = readPlan(retry);
@@ -2461,7 +2416,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                     !isToolDisabled(options.guildId || guildId, item.tool));
                 rawResponse = eligible.length === 1 ? JSON.stringify(eligible[0])
                     : eligible.length > 1 ? JSON.stringify({ multi_tools: eligible })
-                    : 'Não consegui acionar a ferramenta para esse pedido.';
+                    : usableToolReply(plan.text) || 'Não consegui acionar a ferramenta para esse pedido.';
                 processedResponse = rawResponse;
             }
             const CASUAL_ONLY = /^(oi|olá|ola|hey|hi|bom dia|boa tarde|boa noite|tudo bem|tudo bom|e aí|e ai|como vai|como você tá|como vc tá|tá bem|ta bem|blz|beleza|legal|massa|top|show|kk|haha|rs|lol|obrigad|vlw|valeu|tmj|flw|falou)[\s!?.]*$/i;
@@ -2528,8 +2483,8 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                     }
                 }
                 if (keys.thought && !userResponse && !keys.tool && processedResponse === rawResponse) {
-                    console.warn('[Parser] JSON contém apenas pensamento:', JSON.stringify(toolData));
-                    processedResponse = keys.thought_trace || "⚠️ O modelo não gerou uma resposta válida.";
+                    console.warn('[Parser] JSON sem uma resposta pública.');
+                    processedResponse = "⚠️ O modelo não gerou uma resposta válida.";
                 }
                 if (toolData.tool && (toolData.args || toolData.tool === 'get_creator_info' || toolData.tool === 'db_read' || MEMORY_MUTATIONS.has(toolData.tool))) {
                     const targetGuildId = options?.guildId || guildId;
@@ -2766,12 +2721,6 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                         processedResponse += getShowModel() ? `${modelFooter} | ⏱️ ${duration}` : modelFooter;
                     } else if (getShowModel()) {
                         processedResponse += `\n-# ⏱️ ${duration}`;
-                    }
-                    if (/\bhikari\b.*\b(saia|sai|desconecta)\s+(da|do)?\s*(call|voz)\b/i.test(prompt)) {
-                        const { leaveVoiceCall } = require('./voiceHandler');
-                        if (interaction.guildId) {
-                            await leaveVoiceCall(interaction.guildId, interaction.channel);
-                        }
                     }
                     console.log(`[AI/LLM] Resposta gerada via Tool: generate_reply (${duration})`);
                 }
@@ -3114,7 +3063,11 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                         const { registerBotAudio } = require('./audioTranscriptionHandler');
                         const { AttachmentBuilder } = require('discord.js');
                         const spokenText = toolData.args ? (toolData.args.text || toolData.args.texto || toolData.args.content || toolData.args.mensagem) : null;
-                        const cleanSpoken = spokenText ? String(spokenText).trim() : 'Oi!';
+                        const cleanSpoken = stripPrivateReasoning(spokenText);
+                        if (!cleanSpoken) {
+                            await unifiedReply('Não consegui preparar uma resposta em áudio.');
+                            return;
+                        }
                         const maxChars = config.voiceMaxChars || 350;
                         const cappedSpoken = cleanSpoken.length > maxChars ? cleanSpoken.substring(0, maxChars) : cleanSpoken;
                         try {
@@ -3196,26 +3149,10 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
             }
         }
         if (processedResponse && (processedResponse.includes('[Tool Use:') || thoughtLeakRegex.test(processedResponse))) {
-            console.error('[SECURITY BLOCK] Bloqueado vazamento de Tool Use/JSON Raw:', processedResponse);
+            console.error('[SECURITY BLOCK] Bloqueado formato interno da ferramenta.');
             processedResponse = "⚠️ **Erro de Processamento:** A IA tentou usar uma ferramenta mas o formato do MCP saiu inválido, isso é normal, não é um bug. Tente novamente ou use os comandos /buscar_jogo, /baixar_musica ou /baixar_video";
         }
         if (options.radioMode && !options.hybridMode) return;
-
-        const cleanPromptLower = (prompt || '').toLowerCase().trim();
-        const hasUrl = /https?:\/\//i.test(cleanPromptLower);
-        const isAskingHikari = /(?:voc[eê]|vc|hikari|bot)\s+t[aá]\s+(?:me\s+)?(escutando|ouvindo)|t[aá]\s+me\s+(escutando|ouvindo)|t[aá]\s+ouvindo\s+(?:a\s+gente|n[oó]s)/i.test(cleanPromptLower);
-        const isCurrentMusicIntent = !hasUrl && !isAskingHikari && (
-            /(?:oq|o\s+que|qual\s+m[uú]sica|baixa|baixe|baixar|puxa|puxe|puxar|identifica|identificar|salva|salvar|toca|toque|tocar)\s+.*?(?:eu|<@!?\d+>|[a-z0-9_]+)?\s*(?:t[oô]|estou|t[aá]|est[aá])\s+(?:escutando|ouvindo)/i.test(cleanPromptLower) ||
-            /(?:oq|o\s+que|qual\s+m[uú]sica)\s+(?:que\s+)?(?:eu|<@!?\d+>|[a-z0-9_]+)?\s*(?:t[oô]|t[aá]|est[aá]|estou)\s*(?:escutando|ouvindo)/i.test(cleanPromptLower) ||
-            /\b(?:baixa|baixe|baixar|puxa|puxe|puxar|pega|pegue|pegar|toca|toque|tocar)\b.*?(?:m[uú]sica|som|faixa)?.*?(?:do\s+(?:meu|seu|\w+|<@!?\d+>)\s+(?:status|spotify)|que\s+(?:eu|<@!?\d+>|\w+)?\s*(?:t[oô]|estou|t[aá]|est[aá])\s+(?:escutando|ouvindo))/i.test(cleanPromptLower) ||
-            /(?:m[uú]sica\s+do\s+(?:meu|status|spotify)|m[uú]sica\s+de\s+<@!?\d+>)/i.test(cleanPromptLower)
-        );
-
-        if (isCurrentMusicIntent) {
-            await runMediaTool('get_current_music');
-            reportConversation(prompt, userTag, userId, '[TOOL: GET_CURRENT_MUSIC]', interaction);
-            return;
-        }
 
         if (processedResponse) {
             const SPEAKER_PREFIX = /^(voc[eê]\s*\(hikari\)|hikari|you\s*\(hikari\)|assistant|assistente)[:\s]+/i;

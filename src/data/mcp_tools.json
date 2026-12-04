@@ -63,7 +63,7 @@
       "name": "download_video",
       "description": "Executa o download de arquivos de vídeo (.mp4) a partir de links de plataformas como YouTube Shorts, Instagram Reels, TikTok ou Twitter/X. IMPORTANTE: Para vídeos do YouTube, apenas o formato 'Shorts' é suportado (vídeos normais longos do YouTube falharão). CRÍTICO: Exige que o usuário tenha enviado uma URL válida no prompt. NUNCA invente ou alucine URLs.",
       "textual_triggers": "Gatilhos: \"baixa esse vídeo\", \"download do reel\", \"salva esse tiktok\", \"quero o vídeo desse shorts\", \"baixa esse vídeo do twitter\", \"vídeo do x\".",
-      "textual_args": "{ \"url\": \"URL do video (YouTube Shorts/Instagram Reels/TikTok/Twitter)\", \"include_description\": false }",
+      "textual_args": "{ \"url\": \"URL do video (YouTube Shorts/Instagram Reels/TikTok/Twitter)\", \"descricao\": false }",
       "parameters": {
         "type": "object",
         "properties": {
@@ -71,7 +71,7 @@
             "type": "string",
             "description": "URL do vídeo (YouTube Shorts, Instagram Reels, TikTok ou Twitter/X)"
           },
-          "include_description": {
+          "descricao": {
             "type": "boolean",
             "description": "Se definido como true, a resposta de sucesso incluirá o autor e a descrição do vídeo. (Padrão: false)"
           }
@@ -182,8 +182,8 @@
     "type": "function",
     "function": {
       "name": "show_bot_menu",
-      "description": "Exibe o painel interativo visual (menu de ajuda/help) no Discord com botões e seletores. Use esta ferramenta quando o usuário pedir para abrir o menu de ajuda, perguntar quais são suas funções, recursos, capacidades ou comandos do bot (ex: 'quais são suas funções?', 'o que você pode fazer?', 'mostre seus comandos', 'abra o menu de ajuda').",
-      "textual_triggers": "Gatilhos: \"quais são suas funções?\", \"o que você sabe fazer?\", \"menu de ajuda\", \"comandos do bot\", \"abrir menu de ajuda\".",
+      "description": "Abre o painel interativo de ajuda no Discord com botões e seletores, quando a pessoa pede para ver o painel. Explique recursos, comandos e dúvidas de uso em texto.",
+      "textual_triggers": "Quando a pessoa quer abrir o menu interativo de ajuda.",
       "textual_args": "{ \"context\": \"geral\" | \"regras\" | \"sobre\"}",
       "parameters": {
         "type": "object",

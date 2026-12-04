@@ -18,6 +18,11 @@ const activeDirectories = new Set();
 const activeRequests = new Map();
 const compressions = createMediaPool(1, 8, 5 * 60000);
 const pendingLifetime = 6 * 3600000;
+const labels = { instagram: 'Instagram', tiktok: 'TikTok', twitter: 'X', youtube: 'YouTube', youtube_shorts: 'YouTube Shorts' };
+const supportsMediaOutput = (platform, type) => type !== 'video' || platform !== 'youtube';
+const supportedMediaPlatforms = type => Object.entries(labels)
+    .filter(([platform]) => supportsMediaOutput(platform, type))
+    .map(([, label]) => label);
 const hostIn = (host, domain) => host === domain || host.endsWith('.' + domain);
 
 function parseMediaUrl(raw, type) {
@@ -47,9 +52,9 @@ function parseMediaUrl(raw, type) {
         if (!/^[\w-]{11}$/.test(id || '') || (host !== 'youtu.be' && !short && !/^\/(?:watch$|embed\/|v\/|live\/)/.test(route))) {
             throw new MediaError('URL_INVALID', 'Envie o link de um vídeo ou faixa do YouTube.');
         }
-        if (type === 'video' && !short) throw new MediaError('YOUTUBE_FULL_VIDEO', 'No YouTube, o download de vídeo aceita Shorts. Para vídeos comuns, use /baixar_musica.');
-        if (host === 'music.youtube.com') url.hostname = 'www.youtube.com';
         platform = short ? 'youtube_shorts' : 'youtube';
+        if (!supportsMediaOutput(platform, type)) throw new MediaError('YOUTUBE_FULL_VIDEO', 'No YouTube, o download de vídeo aceita Shorts. Para vídeos comuns, use /baixar_musica.');
+        if (host === 'music.youtube.com') url.hostname = 'www.youtube.com';
     } else if (hostIn(host, 'tiktok.com') && /^\/(?:@[\w.-]+\/(?:video|photo)\/\d+|t\/[\w-]+|v\/\d+|[\w-]+)\/?$/i.test(route)) {
         platform = 'tiktok';
     } else if (['twitter.com', 'x.com', 'fxtwitter.com', 'vxtwitter.com', 'fixupx.com'].some(domain => host === domain || host === 'www.' + domain)) {
@@ -69,7 +74,6 @@ function sanitizeFilenameForDiscord(value) {
     return String(value || 'Mídia').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100) || 'midia';
 }
 
-const labels = { instagram: 'Instagram', tiktok: 'TikTok', twitter: 'X', youtube: 'YouTube', youtube_shorts: 'YouTube Shorts' };
 function formatVideoSuccessMessage(video, details = false) {
     const data = video.metadata || {};
     const extractor = String(data.extractor_key || '').toLowerCase();
@@ -456,7 +460,7 @@ setInterval(cleanTempMedia, 15 * 60000).unref();
 module.exports = {
     cleanTempMedia, downloadAudio: (url, context) => download(url, 'audio', context),
     downloadVideo: (url, context) => download(url, 'video', context),
-    sanitizeFilenameForDiscord, detectPlatform, formatVideoSuccessMessage, formatMediaError,
+    sanitizeFilenameForDiscord, detectPlatform, supportedMediaPlatforms, formatVideoSuccessMessage, formatMediaError,
     acquireMediaRequest, unlockAllUsers, getAttachmentLimit, mediaScope, playableAttachment, prepareMediaDelivery,
     storeVideoForCompression, reserveVideoCompression, releasePendingVideo, forgetPendingVideo,
     compressPendingVideo, compressionButton, isCompressionActive: compressions.busy
