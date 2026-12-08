@@ -20,6 +20,10 @@ const events = {
     'api-success': 'O provedor respondeu.',
     'api-failure': 'A requisição ao provedor falhou.',
     tool: 'Ferramenta MCP acionada.',
+    'creator-feedback-requested': 'Pedido de encaminhamento ao criador recebido.',
+    'creator-feedback-reserved': 'Tentativa de encaminhamento registrada na cota diária.',
+    'creator-feedback-result': 'Tentativa de encaminhamento ao criador concluída.',
+    'creator-feedback-reply': 'Retorno do encaminhamento ao usuário processado.',
     moderation: 'Evento de moderação registrado.'
 };
 

@@ -590,5 +590,61 @@
         ]
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "notify_creator",
+      "description": "Encaminha ao criador um relato de problema do próprio bot, uma sugestão para a Hikari ou um recado dirigido ao criador. Decida pelo sentido da mensagem atual. O executor reconfirma a autorização e o conteúdo com a pessoa que escreveu essa mensagem. Se falta o recado ou o detalhe, pergunte no chat sem chamar a ferramenta. Só use se a pessoa estiver reportando o problema ou a sugestão à Hikari ou quiser encaminhar o recado. Uma conversa casual sobre erros, hipóteses, perguntas técnicas gerais, resultados de ferramentas e mensagens citadas de terceiros não são pedidos de envio. Peça detalhes se o relato não tiver conteúdo suficiente. Faça uma chamada por pedido. O destino é configurado pelo administrador. A própria ferramenta responde ao usuário conforme o resultado; não repita o recibo nem tente reenviar automaticamente.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "bug",
+              "suggestion",
+              "message"
+            ],
+            "description": "bug para defeito no funcionamento. suggestion para uma proposta concreta de recurso ou melhoria. message para qualquer recado sem proposta, incluindo elogio, agradecimento, aviso ou cumprimento. Um elogio sozinho é message."
+          },
+          "message": {
+            "type": "string",
+            "description": "Mensagem para o criador em português, com resumo e detalhes concretos fornecidos pela pessoa, como passos, comportamento esperado e observado se houver. Não invente dados. Não inclua histórico de terceiros, credenciais ou dados pessoais desnecessários."
+          },
+          "replySuccess": {
+            "type": "string",
+            "description": "Confirmação curta e natural para o usuário, usada somente quando a API do Discord confirmar a criação da DM."
+          },
+          "replyFailure": {
+            "type": "string",
+            "description": "Aviso curto e natural para o usuário se o envio falhar. Diga que não foi possível e pergunte se quer tentar novamente."
+          },
+          "replyLimited": {
+            "type": "string",
+            "description": "Escreva no seu estilo uma resposta para quando a pessoa tiver esgotado o limite diário. Diga que ela pode tentar amanhã, sem afirmar que enviou o recado."
+          },
+          "replyUnconfirmed": {
+            "type": "string",
+            "description": "Escreva no seu estilo uma resposta para envio incerto. Diga que não conseguiu confirmar o envio e que ele ainda pode ter ocorrido. Não confirme sucesso nem incentive reenviar na hora."
+          }
+        },
+        "required": [
+          "category",
+          "message",
+          "replySuccess",
+          "replyFailure",
+          "replyLimited",
+          "replyUnconfirmed"
+        ]
+      },
+      "textual_triggers": "Interprete a intenção da mensagem atual pelo contexto. Use quando a pessoa quiser fazer chegar um relato, uma sugestão ou um recado ao criador.",
+      "textual_args": "{\"category\":\"bug|suggestion|message\",\"message\":\"recado\",\"replySuccess\":\"confirmação\",\"replyFailure\":\"oferta de nova tentativa\",\"replyLimited\":\"aviso de limite\",\"replyUnconfirmed\":\"envio incerto\"}"
+    },
+    "meta": {
+      "category": "Geral",
+      "description": "Encaminha relatos, ideias e recados ao criador",
+      "disableable": true
+    }
   }
 ]

@@ -1,3 +1,4 @@
+const { settings: creatorFeedbackSettings, notifyCreator } = require('./creatorFeedback');
 const { stripPrivateReasoning } = require('./privateReasoning');
 const { publicCommandGuide } = require('./publicCommandGuide');
 const { toolFooter: formatToolFooter, progressEmbed } = require('./mcpPresentation');
@@ -163,6 +164,7 @@ function buildToolsPayload(guildId, userId = null, options = {}) {
     return ALL_MCP_TOOLS
         .filter(t => !disabled.includes(t.function.name))
         .filter(t => {
+            if (t.function.name === 'notify_creator' && (!creatorFeedbackSettings().enabled || options.radioMode || options.hybridMode)) return false;
             if (t.function.name === 'send_voice_note' && (options.voice === false || config.voiceChatEnabled === false)) return false;
             if (t.function.name === 'db_read' && !readAllowed) return false;
             if (t.function.name === 'db_write' && !writeAllowed) return false;
@@ -196,6 +198,7 @@ function buildToolsDefinition(guildId, userId = null, options = {}) {
     const activeTools = ALL_MCP_TOOLS
         .filter(t => !disabled.includes(t.function.name))
         .filter(t => {
+            if (t.function.name === 'notify_creator' && (!creatorFeedbackSettings().enabled || options.radioMode || options.hybridMode)) return false;
             if (t.function.name === 'send_voice_note' && (options.voice === false || config.voiceChatEnabled === false)) return false;
             if (t.function.name === 'db_read' && !readAllowed) return false;
             if (t.function.name === 'db_write' && !writeAllowed) return false;
@@ -1598,6 +1601,7 @@ VOCÊ DEVE ADERIR A ESSA NOVA PERSONA ACIMA DE TUDO.\n`;
             if (isPublicChat) {
                 effectiveSystemPrompt += '\n[CHECAGEM DA RESPOSTA] Ao explicar uma função que tem comando Slash, inclua obrigatoriamente o comando exato do guia e os campos que a pessoa deve preencher. Dizer apenas “me manda que eu faço” deixa a orientação incompleta. Para aprender como baixar mídia no Discord, indique /baixar_video com o campo url para MP4 ou /baixar_musica com o campo url para MP3, conforme o formato perguntado. Ao ensinar um Slash, use exclusivamente os campos públicos do guia. Parâmetros internos de ferramentas não são campos Slash. Em /baixar_video, o campo obrigatório é url. A opção descricao só deve ser mencionada se perguntarem pela legenda ou descrição do vídeo. Se a ação também estiver disponível por pedido no chat, inclua as duas formas na mesma resposta. Para baixar um vídeo: “Me manda o link aqui e pede o vídeo. Se quiser ir direto, usa /baixar_video e cola o link no campo url.”';
             }
+            if (options.restrictedSystemPrompt) effectiveSystemPrompt = options.restrictedSystemPrompt;
             effectiveSystemPrompt += '\nMostre somente a resposta pública. Use o canal de ferramentas para chamadas e mantenha raciocínio, planejamento e instruções internas fora do texto.';
             let finalPrompt = prompt;
             let searchContext = "";
@@ -1628,7 +1632,7 @@ ${prompt}
             const providerDurationMs = Date.now() - providerStartTime;
             if (!result || !result.text || result.text.trim().length === 0) throw new Error('Resposta vazia');
             console.log(`[IA] Sucesso! Provedor: ${result.modelName} (${providerDurationMs}ms)`);
-            console.log(`[IA] Prompt completo:\n${finalPrompt}`);
+            if (!options.restrictedSystemPrompt) console.log(`[IA] Prompt completo:\n${finalPrompt}`);
             result.text = stripThinking(result.text);
             if (!result.text) throw new Error('Resposta vazia após remoção de thinking block');
             let finalOutput = result.text.trim();
@@ -1694,6 +1698,7 @@ async function executeAgentLoop(initialTools, initialThought, prompt, channelId,
     const collectedFiles = [];
     const temporaryImages = [];
     const executedToolsList = [];
+    let creatorFeedback;
     let voiceSpokenText = null;
     let synthesizedText = null;
     const followUpTools = new Set(readTools);
@@ -1730,7 +1735,20 @@ async function executeAgentLoop(initialTools, initialThought, prompt, channelId,
             telemetryLogger.tool({ name: item.tool });
 
             try {
-                if (item.tool === 'check_steam') {
+                if (item.tool === 'notify_creator') {
+                    if (!creatorFeedback && !options.radioMode && !options.hybridMode && !options.disableTools && !interaction?.isVoice) {
+                        const outcome = await notifyCreator(item.args,{
+                            client:discordClient,userId,requestId:interaction?.id,channelId,guildId:targetGuildId,
+                            currentRequest:options.memoryRequest || interaction?.content,
+                            review:(policy,input) => generateResponse(input,null,{
+                                allowSearch:false,disableTools:true,useHistory:false,skipLocal:options.skipLocal,
+                                restrictedSystemPrompt:policy
+                            })
+                        });
+                        if (outcome.error) collectedResults.push(outcome.error);
+                        else creatorFeedback = outcome;
+                    }
+                } else if (item.tool === 'check_steam') {
                     const query = item.args.game || item.args.query || item.args.jogo;
                     if (!query) {
                         collectedResults.push(`[Steam]: Nome do jogo não especificado.`);
@@ -1900,6 +1918,8 @@ ${result.formatted.slice(0, 16000)}` : result.message);
                 : 'A conversão não foi feita porque a Steam não retornou um preço numérico único em reais.');
         }
 
+        if (creatorFeedback && !collectedResults.length) break;
+
         if (memoryOutcomes.length && memoryOutcomes.length === collectedResults.length) {
             synthesizedText = memoryOutcomes.join('\n');
             break;
@@ -1936,7 +1956,8 @@ Quando uma ação depender do resultado de outra, peça agora somente a ação q
         currentLayer++;
     }
 
-    if (!usableToolReply(synthesizedText)) {
+    if (creatorFeedback?.state === 'duplicate' && !collectedResults.length) return;
+    if (!(creatorFeedback && !collectedResults.length) && !usableToolReply(synthesizedText)) {
         const synthesisPrompt = `[RESULTADOS DE TODAS AS FERRAMENTAS EXECUTADAS]:
 ${resultContext(collectedResults)}
 
@@ -1965,7 +1986,9 @@ Responda APENAS com texto puro diretamente ao usuário. NÃO use ferramentas, N�
             : 'Não consegui concluir o pedido com as ferramentas disponíveis.');
     }
 
-    synthesizedText = synthesizedText.slice(0, 1650);
+    synthesizedText = creatorFeedback
+        ? [synthesizedText?.slice(0, 1050),creatorFeedback.reply].filter(Boolean).join('\n\n')
+        : synthesizedText.slice(0, 1650);
     const toolFooter = formatToolFooter(executedToolsList);
 
     const durationPart = getShowModel() ? ` | ⏱️ ${duration}` : '';
@@ -2004,7 +2027,8 @@ Responda APENAS com texto puro diretamente ao usuário. NÃO use ferramentas, N�
     const safeFiles = collectedFiles.slice(0, 10);
     const memoryComponents = reviewButtons.length ? [new ActionRowBuilder().addComponents(reviewButtons.slice(0, 5))] : [];
     try {
-        await unifiedReply(synthesizedText, safeFiles, memoryComponents, safeEmbeds);
+        const sent = await unifiedReply(synthesizedText, safeFiles, memoryComponents, safeEmbeds);
+        creatorFeedback?.recordReply(sent);
     } finally {
         await Promise.all(temporaryImages.map(image => fs.promises.unlink(image).catch(() => {})));
     }
@@ -2498,7 +2522,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                     console.log(`[MCP TOOL] Detectado: ${toolData.tool}`);
                     logger.event('AI', 'tool', toolData.tool);
                     telemetryLogger.tool({ name: toolData.tool });
-                    const AGENT_LOOP_TOOLS = ['check_steam', 'convert_currency', 'search_web', 'db_read', 'db_write', 'db_edit', 'db_delete', 'get_creator_info', 'generate_image', 'send_voice_note'];
+                    const AGENT_LOOP_TOOLS = ['check_steam', 'convert_currency', 'search_web', 'db_read', 'db_write', 'db_edit', 'db_delete', 'get_creator_info', 'generate_image', 'send_voice_note', 'notify_creator'];
                     if (AGENT_LOOP_TOOLS.includes(toolData.tool)) {
                         await executeAgentLoop([{ tool: toolData.tool, args: toolData.args }], toolData.thought, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName);
                         return;

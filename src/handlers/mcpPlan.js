@@ -1,5 +1,5 @@
 const readTools = new Set(['search_web', 'check_steam', 'convert_currency', 'db_read', 'db_read_personal', 'get_creator_info']);
-const firstTools = new Set([...readTools, 'db_write', 'db_edit', 'db_delete', 'generate_image', 'send_voice_note']);
+const firstTools = new Set([...readTools, 'db_write', 'db_edit', 'db_delete', 'generate_image', 'send_voice_note', 'notify_creator']);
 const aliases = { web_search: 'search_web', steam_jogo: 'check_steam', converter_moeda: 'convert_currency' };
 
 function canonical(value) {
