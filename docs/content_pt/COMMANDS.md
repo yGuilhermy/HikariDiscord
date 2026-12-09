@@ -51,21 +51,4 @@ Em `/ia_chat`, só `prompt` é obrigatório. Escolha `visibilidade=public` se qu
 
 ## Configuração do criador
 
-| Comando | Parâmetros | O que faz |
-| :--- | :--- | :--- |
-| `/ia_config` · Criador | `[provider=local/gemini/pollinations/hf/horde]`, `[setting=timeout/temperature/max_tokens]`, `[value]` | Ajusta parâmetros de IA. Ao informar um provedor, informe também o parâmetro e o valor. |
-| `/config_criador` · Criador | `modelo`, `banir`, `desbanir`, `bans_lista`, `automod`, `ferramenta`, `bot_config`, `painel`, `dashboard` | Gerencia a instância por subcomandos, incluindo painel, modelos e moderação global. |
-
-### /config_criador
-
-- `/config_criador modelo` `[mostrar_nome=true/false]`, `[mostrar_pensamento=true/false]`, `[multi_mcp_embeds=true/false]`, `[retentativas=0–10]`
-- `/config_criador banir` `tipo=user/guild/channel`, `id`, `[motivo]`
-- `/config_criador desbanir` `tipo=user/guild/channel`, `id`
-- `/config_criador bans_lista`
-- `/config_criador automod` `servidor_id`, `modo=off/trigger/mcp/both`
-- `/config_criador ferramenta` `acao=toggle/list/reset`, `[ferramenta]`, `[estado=on/off]`, `[servidor_id]`
-- `/config_criador bot_config`
-- `/config_criador painel`
-- `/config_criador dashboard`
-
-[Comandos no site](https://projetohikari.com/docs/discord/comandos/)
+Consulte os [comandos exclusivos do criador no site](https://projetohikari.com/docs/discord/comandos/#comandos-do-criador).

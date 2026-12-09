@@ -1,9 +1,7 @@
 const { EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
-const fs = require('fs');
-const path = require('path');
-
 const { commands } = require('../commands/slashCommands');
 const config = require('../config');
+const creatorCommandsGuide = '[Comandos exclusivos do criador no site](https://projetohikari.com/docs/discord/comandos/#comandos-do-criador)';
 
 const COMMAND_GROUPS = [
     ["Conversa e ajuda", [
@@ -36,10 +34,6 @@ const COMMAND_GROUPS = [
         ["ia_ferramentas", "Consulta, altera ou restaura as ferramentas do servidor. Também alterna os embeds de múltiplas ferramentas."],
         ["aceitar_tos", "Abre os Termos de Uso para o servidor revisar e aceitar."],
     ]],
-    ["Configuração do criador", [
-        ["ia_config", "Ajusta parâmetros de IA. Ao informar um provedor, informe também o parâmetro e o valor."],
-        ["config_criador", "Gerencia a instância por subcomandos, incluindo painel, modelos e moderação global."],
-    ]],
 ];
 
 const REGISTERED_COMMANDS = new Map(commands.map(command => [command.name, command]));
@@ -60,7 +54,7 @@ function describeOption(option) {
 function getMainCategorySelectMenu(currentActive = 'home') {
     const menuOptions = [
         { label: '🏠 Visão Geral & Início', description: 'Apresentação principal da Hikari e novidades', value: 'home', default: currentActive === 'home' },
-        { label: '🤖 Lista Geral de Comandos', description: 'Todos os comandos com menu de inspeção detalhado', value: 'commands_list', default: currentActive === 'commands_list' },
+        { label: '🤖 Lista Geral de Comandos', description: 'Comandos de uso geral e administração do servidor', value: 'commands_list', default: currentActive === 'commands_list' },
         { label: '⚖️ Regras, Segurança & AutoMod', description: 'Diretrizes de uso e moderação automática por IA', value: 'regras', default: currentActive === 'regras' },
         { label: config.supportUrl ? '✨ Criador & Apoie o Projeto' : '✨ Criador & Redes Sociais',
             description: config.supportUrl ? 'Redes sociais de yGuilhermy e apoio ao projeto' : 'Redes sociais de yGuilhermy',
@@ -81,8 +75,9 @@ function buildHelpHomePayload() {
         .setTitle('✨ Central de Ajuda — Hikari AI')
         .setDescription('Bem-vindo(a) ao hub de ajuda oficial da **Hikari**!\n\nEu sou uma Agente Autônoma multifuncional para o Discord, equipada com inteligência artificial generativa, assistente de voz em chamadas, download de multimídia, busca de jogos torrent, cotações em tempo real e moderação de segurança.\n\n📖 **[Guia de comandos](https://projetohikari.com/docs/discord/comandos/)**')
         .addFields(
-            { name: '🤖 Comandos & Inspeção', value: 'Explore a lista completa de comandos e selecione qualquer um no menu para ver sua sintaxe e exemplos.', inline: true },
-            { name: '⚙️ Configuração do Servidor', value: 'Administradores podem usar `/config_servidor` ou `/ia_ferramentas` para ajustar os recursos.', inline: true }
+            { name: '🤖 Comandos & Inspeção', value: 'Explore os comandos de uso geral e selecione qualquer um no menu para ver sua sintaxe e exemplos.', inline: true },
+            { name: '⚙️ Configuração do Servidor', value: 'Administradores podem usar `/config_servidor` ou `/ia_ferramentas` para ajustar os recursos.', inline: true },
+            { name: 'Comandos do criador', value: creatorCommandsGuide }
         )
         .setFooter({ text: 'Use o menu suspenso abaixo para navegar pelas seções • by yGuilhermy' })
         .setTimestamp();
@@ -107,7 +102,7 @@ function buildHelpCommandListPayload() {
     const embed = new EmbedBuilder()
         .setColor(0x7C3AED)
         .setTitle('Comandos da Hikari')
-        .setDescription('Selecione um comando para ver os detalhes. [Referência no site](https://projetohikari.com/docs/discord/comandos/)')
+        .setDescription('Selecione um comando para ver os detalhes.\n\n' + creatorCommandsGuide)
         .addFields(fields);
 
     const commandOptions = COMMAND_GROUPS.flatMap(([, entries]) => entries.map(([name, description]) => ({
@@ -131,9 +126,7 @@ function buildHelpCommandDetailPayload(commandId) {
     const details = COMMAND_DETAILS.get(commandId);
     if (!command || !details) return buildHelpCommandListPayload();
 
-    const creator = commandId === 'ia_config' || commandId === 'config_criador';
-    const permissions = creator ? 'Criador do bot'
-        : command.default_member_permissions === '32' ? 'Gerenciar Servidor'
+    const permissions = command.default_member_permissions === '32' ? 'Gerenciar Servidor'
         : command.default_member_permissions === '16' ? 'Gerenciar Canais'
         : 'Disponível aos usuários';
     const embed = new EmbedBuilder()
@@ -145,10 +138,9 @@ function buildHelpCommandDetailPayload(commandId) {
     const subcommands = options.filter(option => option.type === 1);
     if (subcommands.length) {
         for (const subcommand of subcommands) {
-            const description = subcommand.description.replace(/^\[Creator\] /, '');
             embed.addFields({
                 name: '/' + command.name + ' ' + subcommand.name,
-                value: [description, ...(subcommand.options || []).map(describeOption)].join('\n')
+                value: [subcommand.description, ...(subcommand.options || []).map(describeOption)].join('\n')
             });
         }
     } else {
