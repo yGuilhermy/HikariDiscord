@@ -13,7 +13,7 @@ const { AttachmentBuilder, EmbedBuilder, MessageFlags, ActionRowBuilder, StringS
 const { acquireMediaRequest, formatMediaError } = require('./youtubeAudioHandler');
 const { deliverMediaLink, deliverMusicResult, musicOptions, musicActivityEmbed } = require('./mediaReply');
 const { searchGames, getTorrentOrMagnet, createPaginationComponents, normalizeString } = require('./gameHandler');
-const { generateImage } = require('./imageHandler');
+const { generateImage, formatImageModelLabel } = require('./imageHandler');
 const { getSteamGameInfo } = require('./steamHandler');
 const { convertCurrency, formatCurrencyNumber, parseCurrencyQuery, normalizeCurrency } = require('./currencyHandler');
 const { handleMusicSearchAndDownload } = require('./deezerMusicHandler');
@@ -1900,6 +1900,7 @@ ${result.formatted.slice(0, 16000)}` : result.message);
                         const imgEmbed = new EmbedBuilder()
                             .setColor(0x7C3AED)
                             .setTitle('🎨 Imagem Gerada')
+                            .addFields({ name: '🤖 Modelo', value: `\`${formatImageModelLabel(imgData)}\``, inline: false })
                             .setFooter({ text: `Prompt: ${imgPrompt.substring(0, 80)} • Hikari` })
                             .setTimestamp();
                         if (imgData.imageUrl) {
@@ -3008,7 +3009,7 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                                     .setColor(0x7C3AED)
                                     .setDescription('⚠️ **Aviso:** Eu apenas **gero** imagens novas a partir de texto. Eu **não edito** imagens geradas anteriormente nem arquivos de imagem existentes.')
                                     .addFields(
-                                        { name: '🤖 Modelo', value: `\`${imageData.modelName || 'Desconhecido'}\``, inline: false },
+                                        { name: '🤖 Modelo', value: `\`${formatImageModelLabel(imageData)}\``, inline: false },
                                         { name: '🌱 Seed',   value: `\`${imageData.actualSeed}\``, inline: true },
                                         { name: '📐 Resolução', value: `\`${width}x${height}\``, inline: true }
                                     )

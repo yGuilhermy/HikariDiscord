@@ -206,8 +206,8 @@
   },
   {
     "meta": {
-      "label": "🎨 Geração de Imagem (SDXL)",
-      "description": "Gera uma imagem a partir de uma descrição de texto usando SDXL-Flash",
+      "label": "🎨 Geração de Imagem",
+      "description": "Gera ilustrações, personagens e artes a partir de texto com roteamento automático",
       "disableable": true
     },
     "type": "function",

@@ -1,233 +1,565 @@
+const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
 const config = require('../config');
-require('dotenv').config();
 
 const SAFETY_NEGATIVE_BASE = 'nsfw, nude, explicit, gore, violence, blood, adult content, 18+, pornographic, sexual, disturbing, hentai, r18, genitals, suggestive, semi-nude';
+const QUALITY_NEGATIVE_BASE = 'lowres, bad anatomy, bad hands, missing fingers, extra digits, fewer digits, cropped, worst quality, low quality, jpeg artifacts, signature, watermark, blurry';
 
-function enforceSafetyNegative(negativePrompt = '') {
-    if (!negativePrompt.trim()) return SAFETY_NEGATIVE_BASE;
-    const safetyTokens = SAFETY_NEGATIVE_BASE.split(',').map(t => t.trim());
-    const existing = negativePrompt.toLowerCase();
-    const missing = safetyTokens.filter(t => !existing.includes(t));
-    return missing.length > 0 ? negativePrompt + ', ' + missing.join(', ') : negativePrompt;
+const ANIMAGINE_PRESETS = {
+    '1024x1024': '1024 x 1024',
+    '1152x896': '1152 x 896',
+    '896x1152': '896 x 1152',
+    '1216x832': '1216 x 832',
+    '832x1216': '832 x 1216',
+    '1344x768': '1344 x 768',
+    '768x1344': '768 x 1344',
+    '1536x640': '1536 x 640',
+    '640x1536': '640 x 1536'
+};
+
+const ILLUSTRIOUS_PRESETS = [
+    { ratio: 1, label: '1024x1024 ( 1:1 )' },
+    { ratio: 1152 / 896, label: '1152x896 ( 9:7 )' },
+    { ratio: 896 / 1152, label: '896x1152 ( 7:9 )' },
+    { ratio: 1216 / 832, label: '1216x832 ( 3:2 )' },
+    { ratio: 832 / 1216, label: '832x1216 ( 2:3 )' },
+    { ratio: 1344 / 768, label: '1344x768 ( 16:9 )' },
+    { ratio: 768 / 1344, label: '768x1344 ( 9:16 )' },
+    { ratio: 1536 / 640, label: '1536x640 ( 21:9 )' },
+    { ratio: 640 / 1536, label: '640x1536 ( 9:21 )' }
+];
+
+const ANIME_CHAR_REGEX = /\b(anime|manga|mangá|chibi|waifu|husbando|vtuber|vocaloid|hatsune miku|miku|furina|hu tao|raiden|nahida|zhongli|clorinde|arlecchino|genshin|honkai|star rail|zenless|naruto|sasuke|sakura|kakashi|goku|vegeta|gohan|gojo|sukuna|yuji|megumi|luffy|zoro|nami|robin|sanji|rem|ram|emilia|subaru|asuka|rei|shinji|power|makima|denji|frieren|fern|violet evergarden|nezuko|tanjiro|zenitsu|yor|anya|saber|artoria|zero two|ichigo|pikachu|eevee|sonic|mario|luigi|zelda|link|kirby|hololive|nijisanji|gawr gura|touhou|reimu|marisa|bocchi|neko girl|catgirl|kitsune|cel shading|danbooru|pixiv|illustrious|animagine)\b/i;
+
+function clampDimension(value, fallback = 1024) {
+    const num = Number(value) || fallback;
+    const clamped = Math.max(512, Math.min(1280, num));
+    return Math.round(clamped / 64) * 64;
 }
 
-function getTempImagePath(ext = 'png', seed = 'na') {
-    const tempDir = path.join(__dirname, '../data/temp_images');
-    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
-    return path.join(tempDir, `image_${Date.now()}_${seed}.${ext}`);
-}
-
-async function translateToEnglish(text) {
-    if (!text || typeof text !== 'string') return text;
-    const trimmed = text.trim();
-    if (!trimmed) return text;
-    try {
-        const url = `https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex&sl=auto&tl=en&dt=t&q=${encodeURIComponent(trimmed)}`;
-        const res = await fetch(url, {
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-            },
-            signal: AbortSignal.timeout(6000)
-        });
-        if (res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data?.[0])) {
-                const translated = data[0].map(item => item?.[0]).filter(Boolean).join('');
-                if (translated && translated.trim()) return translated.trim();
-            }
+function buildFinalNegative(negativePrompt, bypassSafety = false) {
+    const parts = [];
+    const userNeg = String(negativePrompt || '').trim();
+    if (userNeg) parts.push(userNeg);
+    const tokens = new Set(userNeg.toLowerCase().split(',').map(t => t.trim()).filter(Boolean));
+    const extras = bypassSafety ? QUALITY_NEGATIVE_BASE : `${SAFETY_NEGATIVE_BASE}, ${QUALITY_NEGATIVE_BASE}`;
+    for (const token of extras.split(',').map(t => t.trim()).filter(Boolean)) {
+        if (!tokens.has(token)) {
+            parts.push(token);
+            tokens.add(token);
         }
-    } catch (_) {}
-    return trimmed;
+    }
+    return parts.join(', ');
 }
 
-async function tryFluxSpace(prompt, negativePrompt, width, height) {
-    const hfToken = config.hfToken;
-    if (!hfToken) throw new Error('HF_TOKEN não configurado');
-    console.log('[Image 3/3] Tentando FLUX.1 Oficial (HuggingFace Space)...');
+function detectImageExtension(buffer) {
+    if (!Buffer.isBuffer(buffer) || buffer.length < 2048) return null;
+    if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47) return 'png';
+    if (buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF) return 'jpg';
+    if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') return 'webp';
+    return null;
+}
+
+function getTempImagePath(ext = 'png') {
+    const tempDir = path.join(__dirname, '..', 'data', 'temp_images');
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+    return path.join(tempDir, `gen_${Date.now()}_${Math.floor(Math.random() * 10000)}.${ext}`);
+}
+
+function saveImageBuffer(buffer) {
+    const ext = detectImageExtension(buffer);
+    if (!ext) throw new Error('Resposta recebida não é uma imagem válida');
+    const localFilePath = getTempImagePath(ext);
+    fs.writeFileSync(localFilePath, buffer);
+    return localFilePath;
+}
+
+function pickAspectPreset(width, height, presets) {
+    const targetRatio = width / height;
+    let best = presets[0];
+    let bestDiff = Infinity;
+    for (const preset of presets) {
+        const diff = Math.abs(preset.ratio - targetRatio);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            best = preset;
+        }
+    }
+    return best.label;
+}
+
+function isAnimeCharacterHeuristic(prompt) {
+    return ANIME_CHAR_REGEX.test(String(prompt || ''));
+}
+
+function parseGeminiPromptJson(rawText) {
+    if (!rawText || typeof rawText !== 'string') return null;
+    const cleaned = rawText.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+        const parsed = JSON.parse(match[0]);
+        const mode = parsed.mode === 'character_anime' ? 'character_anime' : 'general';
+        const animePrompt = String(parsed.animePrompt || '').trim();
+        const generalPrompt = String(parsed.generalPrompt || '').trim();
+        if (!animePrompt && !generalPrompt) return null;
+        return {
+            mode,
+            animePrompt: animePrompt || generalPrompt,
+            generalPrompt: generalPrompt || animePrompt
+        };
+    } catch {
+        return null;
+    }
+}
+
+async function preparePromptAndMode(prompt) {
+    const original = String(prompt || '').trim();
+    const fallbackMode = isAnimeCharacterHeuristic(original) ? 'character_anime' : 'general';
+    const keys = (config.geminiApiKeys || []).filter(Boolean);
+    if (!keys.length) {
+        return { mode: fallbackMode, animePrompt: original, generalPrompt: original };
+    }
+    const configuredModels = config.geminiModel ? [config.geminiModel, config.geminiModelFallback] : [];
+    const models = [...new Set([...configuredModels, 'gemini-2.5-flash-lite', 'gemini-2.5-flash'].filter(Boolean))];
+    const endpoint = config.geminiUrl || 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+    const systemInstruction = [
+        'You are an AI image prompt engineer. Convert any user request into a compact valid JSON object with keys: mode, animePrompt, generalPrompt.',
+        'mode must be "character_anime" if the user asks for an anime, manga, game, cartoon, VTuber character, cosplay art, or anime/illustration style; otherwise "general".',
+        'Remove conversational verbs ("gera uma imagem da", "draw", "create"). Keep everything safe for work if user prompt is safe.',
+        'If a specific character is requested, include their canonical name and series PLUS unmistakable visual traits (exact hair colors/style, exact eye colors separately if heterochromia, never write just "mismatched eyes", exact signature outfit, headgear, accessories).',
+        'animePrompt: English Danbooru tags + scene tags (e.g. "1girl, solo, character (series), specific visual traits, scene, anime illustration, masterpiece, best quality").',
+        'generalPrompt: Natural descriptive English prompt keeping the full style, subject details, lighting and camera mood.',
+        'Respond ONLY with raw JSON, no markdown or explanation.'
+    ].join(' ');
+
+    const startOffset = Math.floor(Math.random() * keys.length);
+    const orderedKeys = keys.map((_, idx) => keys[(startOffset + idx) % keys.length]);
+    for (let attempt = 0; attempt < Math.min(4, orderedKeys.length + models.length); attempt++) {
+        const apiKey = orderedKeys[attempt % orderedKeys.length];
+        const model = models[Math.min(attempt, models.length - 1)];
+        try {
+            const response = await axios.post(endpoint, {
+                model,
+                messages: [
+                    { role: 'system', content: systemInstruction },
+                    { role: 'user', content: original }
+                ],
+                temperature: 0.2,
+                max_tokens: 450
+            }, {
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json'
+                },
+                timeout: 8000
+            });
+            const content = response.data?.choices?.[0]?.message?.content;
+            const parsed = parseGeminiPromptJson(content);
+            if (parsed) {
+                console.log(`[ImageHandler] Prompt otimizado (${parsed.mode}): "${parsed.generalPrompt.slice(0, 120)}"`);
+                return parsed;
+            }
+        } catch (err) {
+            console.warn(`[ImageHandler] Gemini prompt prep falhou (${model}: ${err.response?.status || err.message})`);
+        }
+    }
+    return { mode: fallbackMode, animePrompt: original, generalPrompt: original };
+}
+
+function extractGradioImageUrl(result) {
+    const data = result?.data;
+    if (!Array.isArray(data) || !data.length) return null;
+    const first = data[0];
+    if (Array.isArray(first)) {
+        return first[0]?.image?.url || first[0]?.url || null;
+    }
+    return first?.image?.url || first?.url || null;
+}
+
+async function callGradioSpace(spaceId, invokeFn) {
     const { Client } = await import('@gradio/client');
-    const client = await Client.connect('black-forest-labs/FLUX.1-schnell', { hf_token: hfToken });
-    const seed = Math.floor(Math.random() * 1_000_000_000);
-    const result = await client.predict('/infer', {
-        prompt,
+    const attempts = config.hfToken ? [{ hf_token: config.hfToken }, {}] : [{}];
+    let lastError;
+    for (let i = 0; i < attempts.length; i++) {
+        try {
+            const client = await Client.connect(spaceId, attempts[i]);
+            const result = await invokeFn(client);
+            const url = extractGradioImageUrl(result);
+            if (!url) {
+                const spaceErr = Array.isArray(result?.data)
+                    ? result.data.find(item => typeof item === 'string' && /error|quota|limit/i.test(item))
+                    : null;
+                throw new Error(spaceErr || `${spaceId} não retornou URL de imagem`);
+            }
+            const imgRes = await axios.get(url, { responseType: 'arraybuffer', timeout: 45000 });
+            const buffer = Buffer.from(imgRes.data);
+            return { localFilePath: saveImageBuffer(buffer) };
+        } catch (err) {
+            lastError = err;
+            const isQuota = /ZeroGPU|quota|runs limit/i.test(String(err?.message || ''));
+            if (!isQuota || i === attempts.length - 1) throw err;
+            console.warn(`[ImageHandler] ${spaceId} atingiu quota autenticada ZeroGPU, tentando pool anônimo...`);
+        }
+    }
+    throw lastError;
+}
+
+async function tryAnimagine(prompts, negativePrompt, width, height, seed) {
+    const aspectLabel = ANIMAGINE_PRESETS[`${width}x${height}`] || 'Custom';
+    const { localFilePath } = await callGradioSpace('Asahina2K/animagine-xl-4.0', client => client.predict('/generate', {
+        prompt: prompts.animePrompt,
+        negative_prompt: negativePrompt,
+        seed,
+        custom_width: width,
+        custom_height: height,
+        guidance_scale: 5,
+        num_inference_steps: 25,
+        sampler: 'Euler a',
+        aspect_ratio_selector: aspectLabel,
+        style_selector: '(None)',
+        use_upscaler: false,
+        add_quality_tags: true
+    }));
+    return {
+        imageUrl: null,
+        localFilePath,
+        actualSeed: seed,
+        modelName: 'Animagine XL 4.0 (Anime/Personagens)'
+    };
+}
+
+async function tryIllustrious(prompts, negativePrompt, width, height, seed) {
+    const resolution = pickAspectPreset(width, height, ILLUSTRIOUS_PRESETS);
+    const { localFilePath } = await callGradioSpace('Xeldia/illustrious-xl', client => client.predict('/generate', {
+        prompt: prompts.animePrompt,
+        negative_prompt: negativePrompt,
+        resolution,
+        seed,
+        steps: 26,
+        cfg: 5.5,
+        random_seed: true,
+        model_id: 'v2.0',
+        sampler: 'euler_a'
+    }));
+    return {
+        imageUrl: null,
+        localFilePath,
+        actualSeed: seed,
+        modelName: 'Illustrious XL v2.0 (Anime/Personagens)'
+    };
+}
+
+async function tryNoobAI(prompts, negativePrompt, width, height, seed) {
+    const { localFilePath } = await callGradioSpace('gokaygokay/NoobAI-Animagine-T-ponynai3', client => client.predict('/generate_image', {
+        model_choice: 'NoobAI-XL-v1.1',
+        additional_positive_prompt: prompts.animePrompt,
+        additional_negative_prompt: negativePrompt,
+        height,
+        width,
+        num_inference_steps: 25,
+        guidance_scale: 6,
+        num_images_per_prompt: 1,
+        use_random_seed: true,
+        seed,
+        sampler: 'Euler a',
+        clip_skip: 2,
+        use_florence2: false,
+        use_medium_enhancer: false,
+        use_long_enhancer: false,
+        use_positive_prefix: true,
+        use_positive_suffix: true,
+        use_negative_prefix: true,
+        use_negative_suffix: true
+    }));
+    return {
+        imageUrl: null,
+        localFilePath,
+        actualSeed: seed,
+        modelName: 'NoobAI-XL v1.1 (Anime)'
+    };
+}
+
+async function tryZImage(prompts, _negativePrompt, width, height, seed) {
+    const { localFilePath } = await callGradioSpace('mrfakename/Z-Image-Turbo', client => client.predict('/generate_image', {
+        prompt: prompts.generalPrompt,
+        height,
+        width,
+        num_inference_steps: 9,
+        seed,
+        randomize_seed: true
+    }));
+    return {
+        imageUrl: null,
+        localFilePath,
+        actualSeed: seed,
+        modelName: 'Z-Image-Turbo (HuggingFace)'
+    };
+}
+
+async function tryFluxSpace(prompts, _negativePrompt, width, height, seed) {
+    const { localFilePath } = await callGradioSpace('black-forest-labs/FLUX.1-schnell', client => client.predict('/infer', {
+        prompt: prompts.generalPrompt,
         seed,
         randomize_seed: true,
-        width: Math.min(width, 1024),
-        height: Math.min(height, 1024),
-        num_inference_steps: 4,
-    });
-    const imageUrl = result?.data?.[0]?.url;
-    const actualSeed = result?.data?.[1] ?? seed;
-    if (!imageUrl) throw new Error('URL não retornada pelo Space FLUX.1');
-    const imageResponse = await fetch(imageUrl, { signal: AbortSignal.timeout(20_000) });
-    if (!imageResponse.ok) throw new Error(`Download FLUX HTTP ${imageResponse.status}`);
-    const buffer = Buffer.from(await imageResponse.arrayBuffer());
-    const localFilePath = getTempImagePath('webp', actualSeed);
-    fs.writeFileSync(localFilePath, buffer);
-    console.log(`[Image 3/3] FLUX.1 imagem salva: ${localFilePath}`);
-    return { imageUrl: null, localFilePath, actualSeed, modelName: 'FLUX.1-schnell (Official Space)' };
+        width,
+        height,
+        num_inference_steps: 4
+    }));
+    return {
+        imageUrl: null,
+        localFilePath,
+        actualSeed: seed,
+        modelName: 'FLUX.1-schnell (HuggingFace)'
+    };
 }
 
-async function tryPollinations(prompt, negativePrompt, width, height, customModel = null) {
-    const isAnimePrompt = /anime|manga|kawaii|hikari|waifu|illustration|chibi|2d/i.test(prompt);
-    const model = customModel || (isAnimePrompt ? 'flux-anime' : 'flux');
-    console.log(`[Image 1/3] Tentando Pollinations AI (${model})...`);
-    const encodedPrompt = encodeURIComponent(prompt);
-    const encodedNegative = encodeURIComponent(negativePrompt || '');
-    const seed = Math.floor(Math.random() * 1e9);
-    const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?negative=${encodedNegative}&width=${Math.min(width, 1280)}&height=${Math.min(height, 1280)}&seed=${seed}&model=${model}&nologo=true`;
-
-    for (let attempt = 1; attempt <= 2; attempt++) {
-        try {
-            const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-            if (res.status === 429) {
-                console.warn(`[Pollinations] 429 (fila ocupada), tentativa ${attempt}/2. Aguardando 2.5s...`);
-                if (attempt < 2) {
-                    await new Promise(r => setTimeout(r, 2500));
-                    continue;
-                }
-                throw new Error('Pollinations fila de IP ocupada (429)');
-            }
-            if (!res.ok) throw new Error(`Pollinations HTTP ${res.status}`);
-            const contentType = res.headers.get('content-type') || '';
-            if (!contentType.includes('image')) throw new Error(`Content-Type inesperado: ${contentType}`);
-            const buffer = Buffer.from(await res.arrayBuffer());
-            if (!buffer.length) throw new Error('Buffer vazio recebido');
-            const localFilePath = getTempImagePath('png', seed);
-            fs.writeFileSync(localFilePath, buffer);
-            console.log(`[Image 1/3] Pollinations imagem salva: ${localFilePath}`);
-            return { imageUrl: null, localFilePath, actualSeed: seed, modelName: `Pollinations (${model})` };
-        } catch (err) {
-            if (attempt === 2 || err.name === 'TimeoutError') throw err;
-            await new Promise(r => setTimeout(r, 2000));
-        }
+async function invokeCloudflareModel(accountId, token, model, prompt, width, height, seed) {
+    const headers = { Authorization: `Bearer ${token}` };
+    let body;
+    if (model.includes('flux-2')) {
+        const fd = new FormData();
+        fd.append('prompt', prompt);
+        fd.append('width', String(width));
+        fd.append('height', String(height));
+        body = fd;
+    } else {
+        headers['Content-Type'] = 'application/json';
+        body = JSON.stringify({ prompt: prompt.slice(0, 2048), steps: 6 });
     }
-    throw new Error('Pollinations falhou após tentativas');
-}
-
-async function tryStableHorde(prompt, negativePrompt, width, height) {
-    const apiKey = config.hordeImageApiKey || '0000000000';
-    console.log('[Image 2/3] Tentando Stable Horde...');
-    const submitRes = await fetch('https://stablehorde.net/api/v2/generate/async', {
+    const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`, {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'apikey': apiKey,
-            'Client-Agent': 'HikariBot:3.0:github.com/yGuilhermy/HikariDiscord',
-        },
-        body: JSON.stringify({
-            prompt: negativePrompt ? `${prompt} ### ${negativePrompt}` : prompt,
-            params: {
-                sampler_name: 'k_euler',
-                cfg_scale: 7,
-                steps: 15,
-                width: Math.round(Math.min(width, 768) / 64) * 64,
-                height: Math.round(Math.min(height, 768) / 64) * 64,
-                karras: true,
-                n: 1,
-            },
-            models: ['AlbedoBase XL (SDXL)', 'ICBINP - I Cant Believe Its Not Photography', 'stable_diffusion'],
-            nsfw: false,
-            censor_nsfw: true,
-            shared: true,
-            r2: true,
-        }),
-        signal: AbortSignal.timeout(15_000),
+        headers,
+        body,
+        signal: AbortSignal.timeout(45000)
     });
-    if (!submitRes.ok) {
-        const errBody = await submitRes.text().catch(() => '');
-        throw new Error(`Stable Horde submit HTTP ${submitRes.status}: ${errBody.substring(0, 100)}`);
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`${model} HTTP ${response.status}: ${errText.slice(0, 180)}`);
     }
-    const { id } = await submitRes.json();
-    if (!id) throw new Error('Stable Horde não retornou ID de job');
-    console.log(`[Image 2/3] Stable Horde job ID: ${id} — aguardando...`);
-
-    for (let attempt = 0; attempt < 14; attempt++) {
-        await new Promise(r => setTimeout(r, 3000));
-        const checkRes = await fetch(`https://stablehorde.net/api/v2/generate/check/${id}`);
-        if (!checkRes.ok) continue;
-        const checkData = await checkRes.json();
-        if (checkData.queue_position > 150) {
-            console.warn(`[Stable Horde] Fila excessiva (${checkData.queue_position} pessoas > 150). Abortando.`);
-            throw new Error(`Fila do Stable Horde muito cheia (${checkData.queue_position} na frente)`);
-        }
-        if (checkData.done) {
-            const resultRes = await fetch(`https://stablehorde.net/api/v2/generate/status/${id}`);
-            if (!resultRes.ok) throw new Error(`Stable Horde result HTTP ${resultRes.status}`);
-            const resultData = await resultRes.json();
-            const generation = resultData?.generations?.[0];
-            const hordeModel = generation?.model || 'SDXL';
-            if (generation?.img) {
-                let buffer;
-                if (generation.img.startsWith('http')) {
-                    const imgRes = await fetch(generation.img, { signal: AbortSignal.timeout(20_000) });
-                    if (!imgRes.ok) throw new Error(`Horde R2 download HTTP ${imgRes.status}`);
-                    buffer = Buffer.from(await imgRes.arrayBuffer());
-                } else {
-                    buffer = Buffer.from(generation.img, 'base64');
-                }
-                const seed = generation?.seed || Math.floor(Math.random() * 1e9);
-                const localFilePath = getTempImagePath('png', seed);
-                fs.writeFileSync(localFilePath, buffer);
-                console.log(`[Image 2/3] Stable Horde imagem salva: ${localFilePath}`);
-                return { imageUrl: null, localFilePath, actualSeed: seed, modelName: `${hordeModel} (Stable Horde)` };
-            }
-            throw new Error('Stable Horde não retornou imagem válida');
-        }
-        if (checkData.faulted) throw new Error('Stable Horde: job falhou no nó worker');
+    let buffer;
+    if (contentType.includes('application/json')) {
+        const data = await response.json();
+        const b64 = data?.result?.image || data?.image;
+        if (!b64) throw new Error(`${model} não retornou imagem no JSON`);
+        buffer = Buffer.from(b64, 'base64');
+    } else {
+        buffer = Buffer.from(await response.arrayBuffer());
     }
-    throw new Error('Stable Horde timeout (42s)');
+    return {
+        imageUrl: null,
+        localFilePath: saveImageBuffer(buffer),
+        actualSeed: seed,
+        modelName: `${model.replace('@cf/black-forest-labs/', '')} (Cloudflare)`
+    };
 }
+
+async function tryCloudflare(prompts, _negativePrompt, width, height, seed, options = {}) {
+    const accountId = config.cloudflareAccountId || process.env.CLOUDFLARE_ACCOUNT_ID;
+    const token = config.cloudflareAiToken || process.env.CLOUDFLARE_AI_TOKEN;
+    if (!accountId || !token) {
+        throw new Error('CLOUDFLARE_ACCOUNT_ID/CLOUDFLARE_AI_TOKEN não configurado');
+    }
+    const models = options.mode === 'character_anime'
+        ? ['@cf/black-forest-labs/flux-2-klein-4b', '@cf/black-forest-labs/flux-1-schnell']
+        : ['@cf/black-forest-labs/flux-1-schnell', '@cf/black-forest-labs/flux-2-klein-4b'];
+    let lastError;
+    for (const model of models) {
+        try {
+            return await invokeCloudflareModel(accountId, token, model, prompts.generalPrompt, width, height, seed);
+        } catch (err) {
+            lastError = err;
+            if (/daily free allocation|code":4006|401|403/i.test(String(err.message))) throw err;
+        }
+    }
+    throw lastError;
+}
+
+async function tryStableHorde(prompts, negativePrompt, width, height, seed, options = {}) {
+    const apiKey = config.hordeImageApiKey || '0000000000';
+    const isAnime = options.mode === 'character_anime';
+    const activePrompt = isAnime ? prompts.animePrompt : prompts.generalPrompt;
+    const fullPrompt = negativePrompt ? `${activePrompt} ### ${negativePrompt}` : activePrompt;
+    const models = isAnime
+        ? ['Nova Anime XL', 'Animagine XL', 'MeinaMix', 'Counterfeit', 'Anything v5']
+        : ['Z-Image-Turbo', 'Flux.1-Schnell fp8 (Compact)', 'Dreamshaper', 'Deliberate 3.0', 'AlbedoBase XL (SDXL)'];
+    const submitRes = await axios.post('https://stablehorde.net/api/v2/generate/async', {
+        prompt: fullPrompt,
+        params: {
+            sampler_name: 'k_euler_a',
+            cfg_scale: 7,
+            width,
+            height,
+            steps: 22,
+            n: 1
+        },
+        nsfw: Boolean(options.bypassSafety),
+        censor_nsfw: !options.bypassSafety,
+        trusted_workers: false,
+        models
+    }, {
+        headers: {
+            apikey: apiKey,
+            'Client-Agent': 'HikariBot:3.0:Guilhermy',
+            'Content-Type': 'application/json'
+        },
+        timeout: 15000
+    });
+    const jobId = submitRes.data?.id;
+    if (!jobId) throw new Error('Stable Horde não retornou ID do job');
+    const maxWaitMs = options.explicitProvider ? 120000 : 60000;
+    const deadline = Date.now() + maxWaitMs;
+    while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 3500));
+        const statusRes = await axios.get(`https://stablehorde.net/api/v2/generate/status/${jobId}`, { timeout: 10000 });
+        const st = statusRes.data;
+        if (st?.faulted) throw new Error('Job falhou no Stable Horde');
+        if (st?.done && st.generations?.[0]?.img) {
+            const gen = st.generations[0];
+            const imgRes = await axios.get(gen.img, { responseType: 'arraybuffer', timeout: 30000 });
+            const buffer = Buffer.from(imgRes.data);
+            return {
+                imageUrl: null,
+                localFilePath: saveImageBuffer(buffer),
+                actualSeed: Number(gen.seed) || seed,
+                modelName: `${gen.model || models[0]} (Stable Horde)`
+            };
+        }
+        if (!options.explicitProvider && st?.waiting > 0 && st?.processing === 0 && st?.wait_time > 180 && st?.queue_position > 150) {
+            try { await axios.delete(`https://stablehorde.net/api/v2/generate/status/${jobId}`, { headers: { apikey: apiKey }, timeout: 5000 }); } catch (_) {}
+            throw new Error(`Fila congestionada (${st.queue_position} na frente, ~${st.wait_time}s)`);
+        }
+    }
+    throw new Error('Timeout aguardando geração no Stable Horde');
+}
+
+async function tryPollinations(prompts, negativePrompt, width, height, seed, options = {}) {
+    const model = options.mode === 'character_anime' ? 'flux-anime' : 'flux';
+    const apiKey = config.pollinationsApiKey || process.env.POLLINATIONS_API_KEY;
+    const query = encodeURIComponent(prompts.generalPrompt);
+    const negQuery = negativePrompt ? `&negative=${encodeURIComponent(negativePrompt)}` : '';
+    const urls = [];
+    if (apiKey) {
+        urls.push({
+            url: `https://gen.pollinations.ai/image/${query}?width=${width}&height=${height}&seed=${seed}&nologo=true&model=${model}${negQuery}`,
+            headers: { Authorization: `Bearer ${apiKey}` },
+            label: `Pollinations (${model})`
+        });
+    }
+    urls.push({
+        url: `https://image.pollinations.ai/prompt/${query}?width=${width}&height=${height}&seed=${seed}&nologo=true&model=${model}&safe=${!options.bypassSafety}${negQuery}`,
+        headers: { 'User-Agent': 'HikariBot/3.0' },
+        label: `Pollinations (${model})`
+    });
+    let lastError;
+    for (const candidate of urls) {
+        try {
+            const res = await axios.get(candidate.url, {
+                headers: candidate.headers,
+                responseType: 'arraybuffer',
+                timeout: 45000
+            });
+            const buffer = Buffer.from(res.data);
+            return {
+                imageUrl: null,
+                localFilePath: saveImageBuffer(buffer),
+                actualSeed: seed,
+                modelName: candidate.label
+            };
+        } catch (err) {
+            lastError = err;
+        }
+    }
+    throw lastError;
+}
+
+const PROVIDERS = {
+    animagine: { name: 'Animagine XL 4.0', fn: tryAnimagine },
+    cloudflare: { name: 'Cloudflare Workers AI', fn: tryCloudflare },
+    zimage: { name: 'Z-Image-Turbo', fn: tryZImage },
+    illustrious: { name: 'Illustrious XL', fn: tryIllustrious },
+    flux: { name: 'FLUX.1-schnell (HF)', fn: tryFluxSpace },
+    noobai: { name: 'NoobAI-XL v1.1', fn: tryNoobAI },
+    stablehorde: { name: 'Stable Horde', fn: tryStableHorde },
+    pollinations: { name: 'Pollinations', fn: tryPollinations }
+};
 
 async function generateImage(prompt, negativePrompt = '', width = 1024, height = 1024, options = {}) {
     const startTime = Date.now();
-    const { provider = 'auto', bypassSafety = false } = options;
-    const translatedPrompt = await translateToEnglish(prompt);
-    const translatedNegative = negativePrompt ? await translateToEnglish(negativePrompt) : '';
-    console.log(`[IMAGE/FULL_PROMPT]: "${prompt}"`);
-    console.log(`[IMAGE/TRANSLATED]: "${translatedPrompt}"`);
-    console.log(`[IMAGE/NEGATIVE]: "${translatedNegative}"`);
-    console.log(`[IMAGE/PARAMS]: Provedor: ${provider} | Resolução: ${width}x${height}`);
-    const finalNegative = bypassSafety ? translatedNegative : enforceSafetyNegative(translatedNegative);
-    const allProviders = [
-        { id: 'pollinations', name: 'Pollinations AI', fn: tryPollinations },
-        { id: 'stablehorde', name: 'Stable Horde', fn: tryStableHorde },
-        { id: 'flux', name: 'FLUX.1 Oficial (HuggingFace)', fn: tryFluxSpace },
-    ];
-    let providersToTry = allProviders;
-    if (provider && provider !== 'auto') {
-        const selected = allProviders.find(p => p.id === provider);
-        if (selected) providersToTry = [selected];
-    }
-    for (const p of providersToTry) {
+    const cleanWidth = clampDimension(width, 1024);
+    const cleanHeight = clampDimension(height, 1024);
+    const provider = String(options.provider || 'auto').toLowerCase();
+    const bypassSafety = Boolean(options.bypassSafety);
+    const finalNegative = buildFinalNegative(negativePrompt, bypassSafety);
+    const prompts = await preparePromptAndMode(prompt);
+    const randomSeed = Math.floor(Math.random() * 2147483647);
+
+    const autoOrder = prompts.mode === 'character_anime'
+        ? ['animagine', 'cloudflare', 'zimage', 'illustrious', 'flux', 'noobai', 'stablehorde', 'pollinations']
+        : ['cloudflare', 'zimage', 'flux', 'animagine', 'illustrious', 'stablehorde', 'pollinations'];
+
+    const explicitProvider = provider !== 'auto' && Boolean(PROVIDERS[provider]);
+    const providerIds = explicitProvider ? [provider] : autoOrder;
+
+    console.log(`[ImageHandler] Gerando [${prompts.mode}]: "${prompts.generalPrompt.slice(0, 120)}" | ${cleanWidth}x${cleanHeight} | Ordem: ${providerIds.join(' -> ')}`);
+
+    for (let i = 0; i < providerIds.length; i++) {
+        const id = providerIds[i];
+        const entry = PROVIDERS[id];
+        if (!entry) continue;
         try {
-            const result = await p.fn(translatedPrompt, finalNegative, width, height);
+            const result = await entry.fn(prompts, finalNegative, cleanWidth, cleanHeight, randomSeed, {
+                mode: prompts.mode,
+                bypassSafety,
+                explicitProvider
+            });
             if (result) {
                 const durationMs = Date.now() - startTime;
-                console.log(`[ImageHandler] ✅ Sucesso via ${p.name} em ${durationMs}ms | Seed: ${result.actualSeed} | Arquivo: ${result.localFilePath}`);
+                const providerIndex = i + 1;
+                const providerTotal = providerIds.length;
+                const modelName = result.modelName || entry.name;
+                const modelDisplay = `${providerIndex}/${providerTotal} ${modelName}`;
+                console.log(`[ImageHandler] Sucesso via ${entry.name} (${modelDisplay}) em ${durationMs}ms | Seed: ${result.actualSeed} | Arquivo: ${result.localFilePath}`);
                 const telemetryLogger = require('../utils/telemetryLogger');
                 telemetryLogger.image({
-                    model: result.modelName || p.name,
-                    provider: p.name,
-                    width,
-                    height,
+                    model: modelDisplay,
+                    provider: entry.name,
+                    width: cleanWidth,
+                    height: cleanHeight,
                     durationMs,
                     status: '200 OK'
                 });
-                return result;
+                return {
+                    ...result,
+                    providerIndex,
+                    providerTotal,
+                    modelDisplay,
+                    mode: prompts.mode,
+                    enhancedPrompt: prompts.mode === 'character_anime' ? prompts.animePrompt : prompts.generalPrompt
+                };
             }
         } catch (err) {
-            console.warn(`[ImageHandler] ❌ ${p.name} falhou: ${err.message}`);
+            console.warn(`[ImageHandler] ${entry.name} falhou: ${err.message}`);
         }
     }
-    console.error(`[ImageHandler] CRITICAL: Fallback failed para lista de provedores (${providersToTry.map(p => p.id).join(', ')}).`);
+
+    console.error(`[ImageHandler] CRITICAL: Todos os provedores falharam (${providerIds.join(', ')}).`);
     const telemetryLogger = require('../utils/telemetryLogger');
     telemetryLogger.error({
         category: 'IMAGE',
-        message: `Falha na geração de imagem (${width}x${height}) após tentar provedores`
+        message: `Falha na geração de imagem (${cleanWidth}x${cleanHeight}) após tentar provedores`
     });
     return null;
 }
 
-module.exports = { generateImage };
+function formatImageModelLabel(imageData) {
+    const modelName = imageData?.modelName || 'Desconhecido';
+    if (imageData?.providerIndex && imageData?.providerTotal) {
+        return `${imageData.providerIndex}/${imageData.providerTotal} ${modelName}`;
+    }
+    return imageData?.modelDisplay || modelName;
+}
+
+module.exports = { generateImage, formatImageModelLabel };

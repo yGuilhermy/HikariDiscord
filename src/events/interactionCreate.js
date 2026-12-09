@@ -23,7 +23,7 @@ const {
     setServerLastChannel,
     isChannelDisabled
 } = require('../handlers/llmHandler');
-const { generateImage } = require('../handlers/imageHandler');
+const { generateImage, formatImageModelLabel } = require('../handlers/imageHandler');
 const {
     acquireMediaRequest, reserveVideoCompression, compressPendingVideo, releasePendingVideo,
     isCompressionActive, compressionButton, getAttachmentLimit, mediaScope, playableAttachment, formatMediaError
@@ -561,7 +561,7 @@ module.exports = {
                         .setTitle('🎨 Imagem Gerada')
                         .setDescription('⚠️ **Aviso:** Eu apenas **gero** imagens novas a partir de texto. Eu **não edito** imagens geradas anteriormente nem arquivos de imagem existentes.')
                         .addFields(
-                            { name: '🤖 Modelo', value: `\`${imageData.modelName || 'Desconhecido'}\``, inline: false },
+                            { name: '🤖 Modelo', value: `\`${formatImageModelLabel(imageData)}\``, inline: false },
                             { name: '🌱 Seed', value: `\`${imageData.actualSeed}\``, inline: true },
                             { name: '📐 Resolução', value: `\`${width}x${height}\``, inline: true }
                         )

@@ -101,9 +101,14 @@ const commands = [
                     .setRequired(false)
                     .addChoices(
                         { name: 'Auto', value: 'auto' },
-                        { name: 'FLUX.1 Oficial (HuggingFace)', value: 'flux' },
-                        { name: 'Pollinations AI', value: 'pollinations' },
-                        { name: 'Stable Horde', value: 'stablehorde' }
+                        { name: 'Animagine XL 4.0 (Anime/Personagens)', value: 'animagine' },
+                        { name: 'Cloudflare AI (FLUX Rápido)', value: 'cloudflare' },
+                        { name: 'Z-Image Turbo (Alta Fidelidade)', value: 'zimage' },
+                        { name: 'Illustrious XL (Anime)', value: 'illustrious' },
+                        { name: 'NoobAI-XL v1.1 (Anime)', value: 'noobai' },
+                        { name: 'FLUX.1 Schnell (HuggingFace)', value: 'flux' },
+                        { name: 'Stable Horde', value: 'stablehorde' },
+                        { name: 'Pollinations AI', value: 'pollinations' }
                     ))
     ),
     setGlobalContext(
