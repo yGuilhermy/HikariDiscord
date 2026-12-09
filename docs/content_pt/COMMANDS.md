@@ -45,9 +45,11 @@ Em `/ia_chat`, só `prompt` é obrigatório. Escolha `visibilidade=public` se qu
 
 | Comando | Parâmetros | O que faz |
 | :--- | :--- | :--- |
-| `/config_servidor` · Gerenciar Servidor | `[instrucao]`, `[mood]`, `[reset_humor=true/false]`, `[espontaneo_estado=on/off]`, `[espontaneo_frequencia=low/medium/high]`, `[espontaneo_porcentagem=0–100]`, `[canal_updates]`, `[mencoes_ativo=true/false]`, `[canal_alvo]`, `[canal_status=enable/disable]`, `[multi_mcp_embeds=true/false]` | Abre o painel do servidor ou aplica as opções informadas. |
+| `/config_servidor` · Gerenciar Servidor | `[instrucao]`, `[mood]`, `[reset_humor=true/false]`, `[espontaneo_estado=on/off]`, `[espontaneo_frequencia=low/medium/high]`, `[espontaneo_porcentagem=0–100]`, `[canal_updates]`, `[mencoes_ativo=true/false]`, `[canal_alvo]`, `[canal_status=enable/disable]`, `[multi_mcp_embeds=true/false]`, `[andamento_mcp=padrao/natural]` | Abre o painel do servidor ou aplica as opções informadas. |
 | `/ia_ferramentas` · Gerenciar Servidor | `acao=list/toggle/toggle_embeds/reset`, `[ferramenta]`, `[estado=on/off]` | Consulta, altera ou restaura as ferramentas do servidor. Também alterna os embeds de múltiplas ferramentas. |
 | `/aceitar_tos` · Gerenciar Canais | — | Abre os Termos de Uso para o servidor revisar e aceitar. |
+
+`andamento_mcp`. Escolhe entre avisos e embeds de progresso no modo Padrão ou digitação e reações no modo Natural. A opção vale por servidor.
 
 ## Configuração do criador
 

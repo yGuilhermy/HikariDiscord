@@ -22,6 +22,30 @@ const labels = Object.freeze({
     leave_voice_call: 'Sair da chamada'
 });
 
+const toolEmojis = Object.freeze({
+    search_web: '🔎',
+    check_steam: '🎮',
+    convert_currency: '💱',
+    db_read: '📖',
+    db_read_personal: '📖',
+    get_creator_info: 'ℹ️',
+    db_write: '📝',
+    db_edit: '✏️',
+    db_delete: '🗑️',
+    generate_image: '🎨',
+    send_voice_note: '🎙️',
+    notify_creator: '📨',
+    download_audio: '🎵',
+    download_video: '🎬',
+    search_and_download_music: '🎵',
+    get_current_music: '🎵',
+    search_game: '🧲',
+    show_bot_menu: '📚',
+    get_help: '📚',
+    join_voice_call: '🔊',
+    leave_voice_call: '🔇'
+});
+
 const progressText = {
     search_web: 'Consultando fontes para responder ao pedido.',
     check_steam: 'Consultando a ficha do jogo na Steam.',
@@ -63,4 +87,56 @@ function progressEmbed(active, previous = [], step = 1) {
     return embed;
 }
 
-module.exports = { toolFooter, progressEmbed };
+function createNaturalMcpProgress(message) {
+    const attempted = new Set();
+    const added = [];
+    let pending;
+    let closed = false;
+    let typingTimer;
+    let typingPending = false;
+    let cleanup;
+
+    async function pulseTyping() {
+        if (closed || typingPending) return;
+        typingPending = true;
+        try {
+            await message.channel.sendTyping();
+        } catch {} finally {
+            typingPending = false;
+        }
+    }
+
+    return {
+        start() {
+            if (closed || typingTimer || typeof message?.channel?.sendTyping !== 'function') return;
+            void pulseTyping();
+            typingTimer = setInterval(pulseTyping, 7500);
+            typingTimer.unref?.();
+        },
+        mark(tool) {
+            if (closed || typeof message?.react !== 'function') return;
+            const emoji = Object.hasOwn(toolEmojis, tool) ? toolEmojis[tool] : '⚙️';
+            if (attempted.has(emoji)) return;
+            attempted.add(emoji);
+            const add = async () => {
+                if (closed || message.reactions?.cache?.get(emoji)?.me) return;
+                try {
+                    const reaction = await message.react(emoji);
+                    if (reaction) added.push(reaction);
+                } catch {}
+            };
+            pending = pending ? pending.then(add) : add();
+        },
+        close() {
+            if (cleanup) return cleanup;
+            closed = true;
+            clearInterval(typingTimer);
+            cleanup = Promise.resolve(pending).then(() => Promise.allSettled(added.map(async reaction => {
+                await reaction.users.remove();
+            })));
+            return cleanup;
+        }
+    };
+}
+
+module.exports = { toolFooter, progressEmbed, createNaturalMcpProgress };

@@ -45,9 +45,11 @@ For `/ia_chat`, only `prompt` is required. Set `visibilidade=public` to make the
 
 | Command | Parameters | Behavior |
 | :--- | :--- | :--- |
-| `/config_servidor` · Manage Server | `[instrucao]`, `[mood]`, `[reset_humor=true/false]`, `[espontaneo_estado=on/off]`, `[espontaneo_frequencia=low/medium/high]`, `[espontaneo_porcentagem=0–100]`, `[canal_updates]`, `[mencoes_ativo=true/false]`, `[canal_alvo]`, `[canal_status=enable/disable]`, `[multi_mcp_embeds=true/false]` | Opens server settings or applies the supplied options. |
+| `/config_servidor` · Manage Server | `[instrucao]`, `[mood]`, `[reset_humor=true/false]`, `[espontaneo_estado=on/off]`, `[espontaneo_frequencia=low/medium/high]`, `[espontaneo_porcentagem=0–100]`, `[canal_updates]`, `[mencoes_ativo=true/false]`, `[canal_alvo]`, `[canal_status=enable/disable]`, `[multi_mcp_embeds=true/false]`, `[andamento_mcp=padrao/natural]` | Opens server settings or applies the supplied options. |
 | `/ia_ferramentas` · Manage Server | `acao=list/toggle/toggle_embeds/reset`, `[ferramenta]`, `[estado=on/off]` | Lists, changes or resets server tools and toggles multi-tool embeds. |
 | `/aceitar_tos` · Manage Channels | — | Opens the server Terms of Use panel. |
+
+`andamento_mcp`. Choose between status messages and embeds (Padrão) or typing and reactions (Natural). This option is saved per server.
 
 ## Creator settings
 

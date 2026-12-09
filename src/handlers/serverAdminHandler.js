@@ -16,6 +16,8 @@ const {
     setChannelChatter,
     getChannelSettings,
     getServerSettings,
+    getMcpProgressMode,
+    setMcpProgressMode,
     setServerEveryoneMention,
     setServerUpdateChannel,
     getDisabledTools,
@@ -128,12 +130,17 @@ async function handleServerAdminCommand(interaction) {
     const canalUpdates = interaction.options.getChannel('canal_updates');
     const mencoesAtivo = interaction.options.getBoolean('mencoes_ativo');
     const multiMcpEmbeds = interaction.options.getBoolean('multi_mcp_embeds');
+    const mcpProgressMode = interaction.options.getString('andamento_mcp');
+
+    if (mcpProgressMode !== null && !interaction.guildId) {
+        return interaction.reply({ content: 'Configure o andamento das ferramentas dentro de um servidor.', ephemeral: true });
+    }
 
     const targetChannelId = canalAlvo ? canalAlvo.id : interaction.channelId;
 
     const hasOptions = canalStatus !== null || instrucao !== null || mood !== null || resetHumor !== null ||
                        espontaneoEstado !== null || espontaneoFrequencia !== null || espontaneoPorcentagem !== null ||
-                       canalUpdates !== null || mencoesAtivo !== null || multiMcpEmbeds !== null;
+                       canalUpdates !== null || mencoesAtivo !== null || multiMcpEmbeds !== null || mcpProgressMode !== null;
 
     if (hasOptions) {
         const results = [];
@@ -184,6 +191,14 @@ async function handleServerAdminCommand(interaction) {
             results.push(`🖼️ **Embeds em Multi-MCP:** ${multiMcpEmbeds ? '🟢 Ativados' : '🔴 Desativados (Padrão limpo)'} neste servidor.`);
         }
 
+        if (mcpProgressMode !== null) {
+            const saved = setMcpProgressMode(interaction.guildId, mcpProgressMode);
+            results.push(saved
+                ? 'Andamento das ferramentas: **' + (mcpProgressMode === 'natural' ? 'Natural' : 'Padrão') + '**.'
+                : 'Não foi possível salvar o andamento das ferramentas.');
+            if (!saved && results.length === 1) return interaction.reply({ content: results[0], ephemeral: true });
+        }
+
         const embed = new EmbedBuilder()
             .setColor(0x10B981)
             .setTitle('⚙️ Configuração do Servidor Aplicada')
@@ -198,6 +213,7 @@ async function handleServerAdminCommand(interaction) {
 }
 
 async function sendServerAdminDashboard(interaction, isUpdate = false) {
+    const progressMode = getMcpProgressMode(interaction.guildId) === 'natural' ? 'Natural' : 'Padrão';
     const embed = new EmbedBuilder()
         .setColor(0x7C3AED)
         .setTitle('⚙️ Painel de Administração do Servidor')
@@ -208,7 +224,8 @@ async function sendServerAdminDashboard(interaction, isUpdate = false) {
             { name: '💬 Mensagens Espontâneas', value: 'Ajuste com que frequência a IA entra nas conversas por conta própria em cada canal.', inline: false },
             { name: '📢 Canal de Updates', value: 'Escolha o canal onde o bot enviará avisos de atualizações.', inline: false },
             { name: '🔔 Resposta a @everyone / @here', value: 'Defina se a IA deve responder quando o servidor for mencionado em massa.', inline: false },
-            { name: '🔧 Ferramentas MCP', value: 'Inspecione descrições e ative/desative ferramentas de IA para este servidor.', inline: false }
+            { name: '🔧 Ferramentas MCP', value: 'Inspecione descrições e ative/desative ferramentas de IA para este servidor.', inline: false },
+            { name: 'Andamento das ferramentas', value: '**' + progressMode + '**. Altere com `/config_servidor andamento_mcp`.', inline: false }
         )
         .setFooter({ text: 'Hikari Administrative Dashboard • by yGuilhermy' })
         .setTimestamp();
@@ -918,10 +935,11 @@ async function handleIaFerramentasCommand(interaction) {
         }
 
         const embedsActive = getMultiMcpEmbeds(targetGuildId);
+        const progressMode = getMcpProgressMode(targetGuildId) === 'natural' ? 'Natural' : 'Padrão';
         const embed = new EmbedBuilder()
             .setColor(0x7C3AED)
             .setTitle('🔧 Status das Ferramentas MCP — Servidor')
-            .setDescription(`Configuração de ferramentas para o servidor **${interaction.guild?.name || targetGuildId}**\n**Embeds em Multi-MCP:** ${embedsActive ? '🟢 **ATIVADOS**' : '🔴 **DESATIVADOS (Padrão limpo)**'}`)
+            .setDescription(`Configuração de ferramentas para o servidor **${interaction.guild?.name || targetGuildId}**\n**Embeds em Multi-MCP:** ${embedsActive ? '🟢 **ATIVADOS**' : '🔴 **DESATIVADOS (Padrão limpo)**'}\n**Andamento das ferramentas:** ${progressMode}`)
             .addFields(
                 { name: '🟢 Ativas', value: activeList.length > 0 ? activeList.join('\n') : '*Nenhuma ferramenta ativa*', inline: false },
                 { name: '🔴 Desativadas', value: disabledList.length > 0 ? disabledList.join('\n') : '*Nenhuma ferramenta desativada*', inline: false }

@@ -153,6 +153,9 @@ const commands = [
             .addChannelOption(opt => opt.setName('canal_alvo').setDescription('Canal alvo para aplicar configurações (padrão: canal atual).').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildVoice, ChannelType.GuildStageVoice).setRequired(false))
             .addStringOption(opt => opt.setName('canal_status').setDescription('Ativar ou desativar completamente a Hikari no canal alvo.').addChoices({ name: '🟢 Ativar Hikari', value: 'enable' }, { name: '🔴 Desativar Hikari', value: 'disable' }).setRequired(false))
             .addBooleanOption(opt => opt.setName('multi_mcp_embeds').setDescription('Exibir embeds visuais quando múltiplos MCPs executarem? (Padrão: falso)').setRequired(false))
+            .addStringOption(opt => opt.setName('andamento_mcp')
+                .setDescription('Como a Hikari mostra o andamento das ferramentas neste servidor.')
+                .addChoices({ name: 'Padrão', value: 'padrao' }, { name: 'Natural', value: 'natural' }))
     ),
     setGlobalContext(
         new SlashCommandBuilder()

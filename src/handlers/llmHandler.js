@@ -1,7 +1,7 @@
 const { settings: creatorFeedbackSettings, notifyCreator } = require('./creatorFeedback');
 const { stripPrivateReasoning } = require('./privateReasoning');
 const { publicCommandGuide } = require('./publicCommandGuide');
-const { toolFooter: formatToolFooter, progressEmbed } = require('./mcpPresentation');
+const { toolFooter: formatToolFooter, progressEmbed, createNaturalMcpProgress } = require('./mcpPresentation');
 const { readTools, firstTools, buildBatch, readPlan, resultContext, steamPriceDependency } = require('./mcpPlan');
 const { searchRequest, usableToolReply, limitMentions, isActionPromise } = require('./conversationContext');
 const axios = require('axios');
@@ -9,7 +9,7 @@ const cheerio = require('cheerio');
 const fs = require('fs');
 const path = require('path');
 const { smartSearch } = require('./searchManager');
-const { AttachmentBuilder, EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { AttachmentBuilder, EmbedBuilder, MessageFlags, ActionRowBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { acquireMediaRequest, formatMediaError } = require('./youtubeAudioHandler');
 const { deliverMediaLink, deliverMusicResult, musicOptions, musicActivityEmbed } = require('./mediaReply');
 const { searchGames, getTorrentOrMagnet, createPaginationComponents, normalizeString } = require('./gameHandler');
@@ -340,13 +340,29 @@ function saveServerSettings() {
         const tmpPath = `${serverSettingsPath}.tmp`;
         fs.writeFileSync(tmpPath, JSON.stringify(serverSettings, null, 2));
         fs.renameSync(tmpPath, serverSettingsPath);
+        return true;
     } catch (error) {
         console.error('Erro ao salvar server_settings.json:', error);
+        return false;
     }
 }
 
 function getServerSettings(guildId) {
     return serverSettings[guildId] || {};
+}
+
+function getMcpProgressMode(guildId) {
+    return getServerSettings(guildId).mcpProgressMode === 'natural' ? 'natural' : 'padrao';
+}
+
+function setMcpProgressMode(guildId, mode) {
+    if (typeof guildId !== 'string' || !/^\d+$/.test(guildId) || (mode !== 'natural' && mode !== 'padrao')) return false;
+    const previous = serverSettings[guildId];
+    serverSettings[guildId] = { ...previous, mcpProgressMode: mode };
+    if (saveServerSettings()) return true;
+    if (previous) serverSettings[guildId] = previous;
+    else delete serverSettings[guildId];
+    return false;
 }
 
 function setServerEveryoneMention(guildId, active) {
@@ -1677,7 +1693,7 @@ ${prompt}
 const TOOL_SELECTION_GUIDANCE = 'Escolha as ferramentas pela intenção do pedido, mesmo com gírias ou erros de digitação. Para pedidos de execução claros, execute a ferramenta em vez de prometer. Para perguntas de capacidade ou funcionamento, explique o uso conforme o guia público. Por exemplo, pesquisar um jogo na Steam e converter o preço pede primeiro check_steam. A conversão depende do preço encontrado. Use a definição de cada MCP para mídia, pesquisa, imagens, áudio, memória, jogos e outras ações disponíveis. Se o usuário citar um MCP pelo nome, considere esse nome na seleção. Pedidos como “pesquisa isso” usam a mensagem citada; sem assunto identificável, peça esclarecimento. Use db_read com chave personal_preferences para gostos do autor atual, creator_info para criadores e hikari_info para a Hikari. Preserve o assunto e os argumentos do pedido original.';
 const MEMORY_MUTATIONS = new Set(['db_write', 'db_edit', 'db_delete']);
 
-async function executeAgentLoop(initialTools, initialThought, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName) {
+async function executeAgentLoop(initialTools, initialThought, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName, presentation) {
     const MAX_TOOL_LAYERS = 4;
     const MAX_TOOL_CALLS = 10;
     const attempted = new Set();
@@ -1726,10 +1742,13 @@ async function executeAgentLoop(initialTools, initialThought, prompt, channelId,
 
         if (toolsForThisLayer.length === 0) break;
 
-        const stepCard = progressEmbed(toolsForThisLayer.map(item => item.tool), executedToolsList, currentLayer);
-        await unifiedReply(null, [], [], [stepCard]);
+        if (!presentation) {
+            const stepCard = progressEmbed(toolsForThisLayer.map(item => item.tool), executedToolsList, currentLayer);
+            await unifiedReply(null, [], [], [stepCard]);
+        }
 
         for (const item of toolsForThisLayer) {
+            presentation?.mark(item.tool);
             executedToolsList.push(item.tool);
             logger.event('AI', 'tool', item.tool);
             telemetryLogger.tool({ name: item.tool });
@@ -2038,11 +2057,17 @@ Responda APENAS com texto puro diretamente ao usuário. NÃO use ferramentas, N�
             const { generateAndSendVoiceMessage, synthesizeVoiceAudio } = require('../services/ttsService');
             const { registerBotAudio } = require('./audioTranscriptionHandler');
             const spoken = stripPrivateReasoning(voiceSpokenText) || synthesizedText.split('\n-#')[0].slice(0, 300);
-            const targetChannel = interaction.channel;
-            const replyTargetId = (type === 'mention' && interaction.id) ? interaction.id : null;
-            const voiceResult = await generateAndSendVoiceMessage(spoken, targetChannel, replyTargetId);
-            if (voiceResult && voiceResult.message) {
-                registerBotAudio(voiceResult.message.id, voiceResult.cleanText);
+            if (type === 'slash' && (interaction.ephemeral || options.public !== true)) {
+                const voiceData = await synthesizeVoiceAudio(spoken);
+                if (voiceData?.oggBuffer) {
+                    const attachment = new AttachmentBuilder(voiceData.oggBuffer, { name: 'voice-message.ogg' });
+                    const sent = await interaction.followUp({ files: [attachment], flags: MessageFlags.Ephemeral });
+                    if (sent) registerBotAudio(sent.id, voiceData.cleanText);
+                }
+            } else {
+                const replyTargetId = (type === 'mention' && interaction.id) ? interaction.id : null;
+                const voiceResult = await generateAndSendVoiceMessage(spoken, interaction.channel, replyTargetId);
+                if (voiceResult?.message) registerBotAudio(voiceResult.message.id, voiceResult.cleanText);
             }
         } catch (vErr) {
             console.warn('[MultiMCP Voice] Erro ao enviar áudio complementar:', vErr.message);
@@ -2054,9 +2079,9 @@ Responda APENAS com texto puro diretamente ao usuário. NÃO use ferramentas, N�
     reportConversation(prompt, userTag, userId, `[AGENT_LOOP: ${executedToolsList.join(', ')}]`, interaction);
 }
 
-async function executeMultiTools(toolData, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName) {
+async function executeMultiTools(toolData, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName, presentation) {
     const rawList = Array.isArray(toolData.multi_tools) ? toolData.multi_tools : (Array.isArray(toolData.tools) ? toolData.tools : (toolData.tool ? [{ tool: toolData.tool, args: toolData.args }] : []));
-    return executeAgentLoop(rawList, toolData.thought, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName);
+    return executeAgentLoop(rawList, toolData.thought, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName, presentation);
 }
 
 function dispatchGuildQueue(guildKey) {
@@ -2097,7 +2122,10 @@ function dispatchGuildQueue(guildKey) {
 
 async function processQueueItem(queueItem) {
     let prompt = queueItem.prompt;
-    const { interaction, type, userTag, userId, channelId, options } = queueItem;
+    const { interaction, type, userTag, userId, channelId, options, naturalMcpProgress } = queueItem;
+    const presentation = naturalMcpProgress
+        ? createNaturalMcpProgress(type === 'mention' ? interaction : null)
+        : null;
     const guildId = interaction?.guild?.id || interaction?.guildId;
     const guildName = interaction?.guild?.name || "DM";
     const serverIdentifier = interaction?.guild?.id || interaction?.guildId || "N/A";
@@ -2144,7 +2172,8 @@ async function processQueueItem(queueItem) {
         let request;
         try {
             request = acquireMediaRequest(userId);
-            await sendMedia({ content: '', embeds: [progressEmbed([name])] });
+            if (presentation) presentation.mark(name);
+            else await sendMedia({ content: '', embeds: [progressEmbed([name])] });
             if (name === 'download_audio' || name === 'download_video') {
                 const type = name === 'download_audio' ? 'audio' : 'video';
                 await deliverMediaLink(interaction, userId, type, args.url,
@@ -2269,7 +2298,9 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
             const banRow = new ActionRowBuilder().addComponents(appealButton, projectSiteButton);
             return await unifiedReply(null, [], [banRow], [banEmbed]);
         }
-        if (!options.radioMode) {
+        if (presentation) {
+            presentation.start();
+        } else if (!options.radioMode) {
             await unifiedReply('🧠 **Processando...**');
             if (interaction?.channel && typeof interaction.channel.sendTyping === 'function') {
                 interaction.channel.sendTyping().catch(() => {});
@@ -2336,7 +2367,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                 guildName,
                 channelName,
                 onProviderAttempt: async (providerKey) => {
-                    if (getShowModelThinking() && !options.radioMode) {
+                    if (!presentation && getShowModelThinking() && !options.radioMode) {
                         const now = Date.now();
                         if (now - lastAttemptTime > 1500 || providerKey !== lastAttemptKey) {
                             lastAttemptTime = now;
@@ -2461,12 +2492,12 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
             if (jsonMatch) {
                 let toolData = JSON.parse(jsonMatch[0]);
                 if (toolData.multi_tools && Array.isArray(toolData.multi_tools) && toolData.multi_tools.length > 0) {
-                    await executeMultiTools(toolData, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName);
+                    await executeMultiTools(toolData, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName, presentation);
                     return;
                 }
                 if (toolData.tools && Array.isArray(toolData.tools) && toolData.tools.length > 0) {
                     toolData.multi_tools = toolData.tools;
-                    await executeMultiTools(toolData, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName);
+                    await executeMultiTools(toolData, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName, presentation);
                     return;
                 }
                 if (toolData.generate_reply) {
@@ -2524,7 +2555,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                     telemetryLogger.tool({ name: toolData.tool });
                     const AGENT_LOOP_TOOLS = ['check_steam', 'convert_currency', 'search_web', 'db_read', 'db_write', 'db_edit', 'db_delete', 'get_creator_info', 'generate_image', 'send_voice_note', 'notify_creator'];
                     if (AGENT_LOOP_TOOLS.includes(toolData.tool)) {
-                        await executeAgentLoop([{ tool: toolData.tool, args: toolData.args }], toolData.thought, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName);
+                        await executeAgentLoop([{ tool: toolData.tool, args: toolData.args }], toolData.thought, prompt, channelId, userId, userTag, interaction, type, unifiedReply, replyMessage, modelFooter, duration, options, guildId, guildName, channelName, presentation);
                         return;
                     }
                     if (options && (options.radioMode || options.hybridMode) && toolData.tool && toolData.tool.startsWith('radio_')) {
@@ -2554,8 +2585,8 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                         const gameName = toolData.args.game_name;
                         const direct = toolData.args.direct === true;
                         const provider = toolData.args.provider || 'any';
-                        const gameEmbed = progressEmbed(['search_game']);
-                        await unifiedReply(null, [], [], [gameEmbed]);
+                        if (presentation) presentation.mark('search_game');
+                        else await unifiedReply(null, [], [], [progressEmbed(['search_game'])]);
                         const results = await searchGames(gameName, provider);
                         addToHistory(channelId, userId, 'user', prompt);
                         addToHistory(channelId, userId, 'assistant', `[Tool Use: search_game args=${JSON.stringify(toolData.args)}]`);
@@ -2576,8 +2607,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                                     .addFields({ name: '🔗 Magnet Link (Backup)', value: `\`\`\`${bestGame.magnet}\`\`\`` })
                                     .setFooter({ text: 'Hikari Torrent Search • by yGuilhermy' });
                                 const payload = { content: '', embeds: [gameEmbed], files: [attachment], components: [] };
-                                if (type === 'mention') await replyMessage.edit(payload);
-                                else await interaction.editReply(payload);
+                                await unifiedReply(payload.content, payload.files, payload.components, payload.embeds, true);
                                 reportConversation(prompt, userTag, userId, `[TOOL: SEARCH_GAME - ${gameName}]`, interaction);
                                 return;
                             } else {
@@ -2667,6 +2697,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                         }
                     }
                     if (toolData.tool === 'show_bot_menu' || toolData.tool === 'get_help') {
+                        presentation?.mark('show_bot_menu');
                         try {
                             const { buildHelpHomePayload, buildHelpCreatorPayload, buildHelpRulesPayload, buildHelpCommandListPayload } = require('./helpPanelHandler');
                             let payload;
@@ -2686,6 +2717,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                     }
                 }
                 if (toolData.tool === 'join_voice_call') {
+                    presentation?.mark('join_voice_call');
                     const member = interaction.member;
                     const textChannel = interaction.channel;
                     if (!member) {
@@ -2717,6 +2749,7 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                     return;
                 }
                 if (toolData.tool === 'leave_voice_call') {
+                    presentation?.mark('leave_voice_call');
                     const { leaveVoiceCall } = require('./voiceHandler');
                     const guildId = interaction.guildId;
                     const textChannel = interaction.channel;
@@ -2750,8 +2783,8 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
                 }
                 if (toolData.tool === 'search_web') {
                     const query = toolData.args.query;
-                    const searchEmbed = progressEmbed(['search_web']);
-                    await unifiedReply(null, [], [], [searchEmbed]);
+                    if (presentation) presentation.mark('search_web');
+                    else await unifiedReply(null, [], [], [progressEmbed(['search_web'])]);
                     const searchResults = await performWebSearch(query);
                     if (searchResults) {
                         const contextPrompt = `
@@ -2770,8 +2803,8 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                 }
                 if (toolData.tool === 'check_steam') {
                     const query = toolData.args.game;
-                    const steamSearchEmbed = progressEmbed(['check_steam']);
-                    await unifiedReply(null, [], [], [steamSearchEmbed]);
+                    if (presentation) presentation.mark('check_steam');
+                    else await unifiedReply(null, [], [], [progressEmbed(['check_steam'])]);
                     const steamInfo = await getSteamGameInfo(query);
                     
                     if (steamInfo.error) {
@@ -2821,8 +2854,7 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                         }
 
                         const payload = { content: hikariComment, embeds: [steamEmbed], files: [] };
-                        if (type === 'mention') await replyMessage.edit(payload);
-                        else await interaction.editReply(payload);
+                        await unifiedReply(payload.content, payload.files, payload.components, payload.embeds, true);
                         
                         addToHistory(channelId, userId, 'user', prompt);
                         addToHistory(channelId, userId, 'assistant', `[Consulta Steam: ${steamInfo.name}] ${hikariComment}`);
@@ -2842,8 +2874,8 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                     to = to || 'BRL';
                     amount = amount || 1;
 
-                    const currencyEmbed = progressEmbed(['convert_currency']);
-                    await unifiedReply(null, [], [], [currencyEmbed]);
+                    if (presentation) presentation.mark('convert_currency');
+                    else await unifiedReply(null, [], [], [progressEmbed(['convert_currency'])]);
                     const convInfo = await convertCurrency(amount, from, to);
                     
                     if (convInfo.error) {
@@ -2895,8 +2927,7 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                         }
 
                         const payload = { content: hikariComment, embeds: [convEmbed], files: [] };
-                        if (type === 'mention') await replyMessage.edit(payload);
-                        else await interaction.editReply(payload);
+                        await unifiedReply(payload.content, payload.files, payload.components, payload.embeds, true);
                         
                         addToHistory(channelId, userId, 'user', prompt);
                         addToHistory(channelId, userId, 'assistant', `[Converteu ${convInfo.amount} ${convInfo.from} para ${convInfo.to} -> ${resultFormatted}] ${hikariComment}`);
@@ -2943,8 +2974,8 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                         }
                         const width  = Math.min(toolData.args.width  || 1024, 1280);
                         const height = Math.min(toolData.args.height || 1024, 1280);
-                        const imageEmbed = progressEmbed(['generate_image']);
-                        await unifiedReply(null, [], [], [imageEmbed]);
+                        if (presentation) presentation.mark('generate_image');
+                        else await unifiedReply(null, [], [], [progressEmbed(['generate_image'])]);
                         try {
                             const imageData = await generateImage(imagePrompt, imageNegative, width, height);
                             if (imageData && (imageData.imageUrl || imageData.localFilePath)) {
@@ -3000,8 +3031,7 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                                     new ButtonBuilder().setLabel('Apoiar projeto').setURL('https://bio.site/yGuilhermy').setStyle(ButtonStyle.Link).setEmoji('💖')
                                 );
                                 const payload = { content: hikariComment, embeds: [imageEmbed], files: imageFiles, components: [supportBtnRow] };
-                                if (type === 'mention') await replyMessage.edit(payload);
-                                else await interaction.editReply(payload);
+                                await unifiedReply(payload.content, payload.files, payload.components, payload.embeds, true);
                                 addToHistory(channelId, userId, 'user', prompt);
                                 addToHistory(channelId, userId, 'assistant', `[Gerou imagem via ${imageData.modelName}] ${hikariComment}`);
                                 reportConversation(prompt, userTag, userId, `[TOOL: GENERATE_IMAGE - "${imagePrompt}"]`, interaction);
@@ -3095,7 +3125,8 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                         const maxChars = config.voiceMaxChars || 350;
                         const cappedSpoken = cleanSpoken.length > maxChars ? cleanSpoken.substring(0, maxChars) : cleanSpoken;
                         try {
-                            await unifiedReply('🎙️ **Gravando voz...**');
+                            if (presentation) presentation.mark('send_voice_note');
+                            else await unifiedReply('🎙️ **Gravando voz...**');
                             const isPrivate = (type !== 'mention' && (options.public === false || interaction.ephemeral)) || !interaction.guildId || !interaction.guild;
 
                             if (isPrivate) {
@@ -3231,7 +3262,8 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                 const reservation = Date.now();
                 if (spontaneousVoice) channelVoiceCooldowns.set(channelId, reservation);
                 try {
-                    await unifiedReply('🎙️ **Gravando voz...**');
+                    if (presentation) presentation.mark('send_voice_note');
+                    else await unifiedReply('🎙️ **Gravando voz...**');
                     const { generateAndSendVoiceMessage, synthesizeVoiceAudio } = require('../services/ttsService');
                     const { registerBotAudio } = require('./audioTranscriptionHandler');
                     const { AttachmentBuilder } = require('discord.js');
@@ -3309,6 +3341,8 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
         console.error('Erro ao processar fila:', error.response ? error.response.data : error.message);
         addToHistory(channelId, userId, 'assistant', 'erro da ia');
         await unifiedReply('⚠️ Desculpe, tive um erro ao processar seu pedido. Tente novamente.');
+    } finally {
+        void presentation?.close();
     }
 }
 async function addToQueue(prompt, interaction, type, options = {}) {
@@ -3335,7 +3369,9 @@ async function addToQueue(prompt, interaction, type, options = {}) {
         guildQueues.set(guildKey, []);
     }
     const serverQueue = guildQueues.get(guildKey);
-    serverQueue.push({ prompt, interaction, type, userTag, userId, channelId, options, guildKey });
+    const naturalMcpProgress = guildKey !== 'DM' && getMcpProgressMode(guildKey) === 'natural' &&
+        !interaction.isVoice && !options.radioMode && !options.hybridMode && !options.isHybridVoice;
+    serverQueue.push({ prompt, interaction, type, userTag, userId, channelId, options, guildKey, naturalMcpProgress });
     notifyQueueUpdate();
 
     const maxConcurrency = getGuildMaxConcurrency(guildKey);
@@ -3343,7 +3379,7 @@ async function addToQueue(prompt, interaction, type, options = {}) {
     const isAtCapacity = maxConcurrency > 0 && activeWorkers >= maxConcurrency;
 
     if (isAtCapacity) {
-        if (type === 'mention' && !options.radioMode && !options.hybridMode && !options.isHybridVoice) {
+        if (!naturalMcpProgress && type === 'mention' && !options.radioMode && !options.hybridMode && !options.isHybridVoice) {
             const queuePosition = serverQueue.length;
             try {
                 const queueMsg = await interaction.reply({
@@ -3446,6 +3482,8 @@ module.exports = {
     setServerToolEnabled,
     resetServerTools,
     getServerSettings,
+    getMcpProgressMode,
+    setMcpProgressMode,
     setServerEveryoneMention,
     setServerUpdateChannel,
     setServerLastChannel,

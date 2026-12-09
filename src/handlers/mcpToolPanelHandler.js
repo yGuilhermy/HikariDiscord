@@ -1,6 +1,6 @@
 const { EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits } = require('discord.js');
 const config = require('../config');
-const { getDisabledTools, getAllMcpTools, setServerToolEnabled, resetServerTools, getMultiMcpEmbeds, updateMultiMcpEmbeds } = require('./llmHandler');
+const { getDisabledTools, getAllMcpTools, setServerToolEnabled, resetServerTools, getMultiMcpEmbeds, updateMultiMcpEmbeds, getMcpProgressMode } = require('./llmHandler');
 
 const TOOL_DESCRIPTIONS = {
     'search_and_download_music': '**Propósito:** Permite que a Hikari pesquise no catálogo do Deezer e faça o download de arquivos de áudio de alta qualidade (.mp3).\n\n**Como Usar:** Peça por nome da música ou artista (ex: *"hikari baixa welcome to the jungle"*). Se a busca for ambígua, o bot apresentará 5 opções no chat para escolha.\n\n**Gatilhos Típicos:** *"baixa a música X"*, *"download de Y"*, *"pesquise a música Z"*, *"quero a opção 1"*.\n\n**Saída:** Arquivo de áudio `.mp3` enviado diretamente na conversa.',
@@ -35,7 +35,7 @@ async function sendMcpToolsManager(interaction, guildId, selectedToolName = null
 
     if (currentTool) {
         const isDis = disabled.includes(currentTool.function.name);
-        const label = currentTool.function.name === 'join_voice_call' ? '🎙️ Assistente de Voz (Call)' : currentTool.meta.label;
+        const label = currentTool.function.name === 'join_voice_call' ? '🎙️ Assistente de Voz (Call)' : currentTool.meta.label || currentTool.function.name;
         const fullDesc = TOOL_DESCRIPTIONS[currentTool.function.name] || currentTool.meta.description || currentTool.function.description || 'Sem descrição detalhada.';
 
         embed.setTitle(`🔧 ${label}`)
@@ -47,7 +47,7 @@ async function sendMcpToolsManager(interaction, guildId, selectedToolName = null
 
         for (const t of allTools) {
             const isDis = disabled.includes(t.function.name);
-            const label = t.function.name === 'join_voice_call' ? '🎙️ Assistente de Voz (Call)' : t.meta.label;
+            const label = t.function.name === 'join_voice_call' ? '🎙️ Assistente de Voz (Call)' : t.meta.label || t.function.name;
             if (isDis) {
                 disabledTools.push(`🔴 \`${label}\` (\`${t.function.name}\`)`);
             } else {
@@ -57,8 +57,9 @@ async function sendMcpToolsManager(interaction, guildId, selectedToolName = null
 
         const activeCount = allTools.length - disabled.length;
         const embedsActive = getMultiMcpEmbeds(guildId);
+        const progressMode = getMcpProgressMode(guildId) === 'natural' ? 'Natural' : 'Padrão';
         embed.setTitle('🔧 Central de Controle de Ferramentas MCP')
-             .setDescription(`Gerencie o que a **Hikari** tem permissão de usar neste servidor.\n\n**Resumo de Status:** ${activeCount} ativas / ${disabled.length} desativadas\n**Embeds em Multi-MCP:** ${embedsActive ? '🟢 **ATIVADOS**' : '🔴 **DESATIVADOS (Padrão limpo)**'}`)
+             .setDescription(`Gerencie o que a **Hikari** tem permissão de usar neste servidor.\n\n**Resumo de Status:** ${activeCount} ativas / ${disabled.length} desativadas\n**Embeds em Multi-MCP:** ${embedsActive ? '🟢 **ATIVADOS**' : '🔴 **DESATIVADOS (Padrão limpo)**'}\n**Andamento das ferramentas:** ${progressMode}`)
              .addFields(
                  { name: `🟢 Ferramentas Ativas (${activeTools.length})`, value: activeTools.length > 0 ? activeTools.join('\n') : '*Nenhuma ferramenta ativa*', inline: false },
                  { name: `🔴 Ferramentas Desativadas (${disabledTools.length})`, value: disabledTools.length > 0 ? disabledTools.join('\n') : '*Nenhuma ferramenta desativada*', inline: false }
@@ -68,7 +69,7 @@ async function sendMcpToolsManager(interaction, guildId, selectedToolName = null
 
     const selectOptions = allTools.map(t => {
         const isDis = disabled.includes(t.function.name);
-        const label = t.function.name === 'join_voice_call' ? '🎙️ Assistente de Voz (Call)' : t.meta.label;
+        const label = t.function.name === 'join_voice_call' ? '🎙️ Assistente de Voz (Call)' : t.meta.label || t.function.name;
         return {
             label: label.substring(0, 95),
             description: (t.meta.description || t.function.description || 'Ferramenta MCP').substring(0, 95),
