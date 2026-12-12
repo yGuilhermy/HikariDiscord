@@ -30,7 +30,9 @@ const ILLUSTRIOUS_PRESETS = [
     { ratio: 640 / 1536, label: '640x1536 ( 9:21 )' }
 ];
 
-const ANIME_CHAR_REGEX = /\b(anime|manga|mangá|chibi|waifu|husbando|vtuber|vocaloid|hatsune miku|miku|furina|hu tao|raiden|nahida|zhongli|clorinde|arlecchino|genshin|honkai|star rail|zenless|naruto|sasuke|sakura|kakashi|goku|vegeta|gohan|gojo|sukuna|yuji|megumi|luffy|zoro|nami|robin|sanji|rem|ram|emilia|subaru|asuka|rei|shinji|power|makima|denji|frieren|fern|violet evergarden|nezuko|tanjiro|zenitsu|yor|anya|saber|artoria|zero two|ichigo|pikachu|eevee|sonic|mario|luigi|zelda|link|kirby|hololive|nijisanji|gawr gura|touhou|reimu|marisa|bocchi|neko girl|catgirl|kitsune|cel shading|danbooru|pixiv|illustrious|animagine)\b/i;
+const ANIME_CHAR_REGEX = /\b(anime|manga|mangá|chibi|waifu|husbando|vtuber|vocaloid|hatsune miku|miku|furina|hu tao|raiden|nahida|zhongli|clorinde|arlecchino|columbina|sandrone|dottore|capitano|pantalone|pulcinella|pierro|tartaglia|childe|scaramouche|wanderer|lyney|lynette|navia|neuvillette|wriothesley|mavuika|xilonen|citlali|kinich|mualani|chasca|ororon|shenhe|yelan|nilou|alhaitham|kaeya|diluc|venti|xiao|ganyu|keqing|ayaka|kazuha|yoimiya|yae miko|klee|dehya|cyno|tighnari|firefly|kafka|acheron|sparkle|robin|sunday|blade|jingliu|dan heng|march 7th|seele|bronya|ellen|miyabi|zhu yuan|anby|nicole|burnice|genshin|honkai|star rail|zenless|naruto|sasuke|sakura|kakashi|itachi|madara|obito|goku|vegeta|gohan|gojo|sukuna|yuji|megumi|jujutsu|kaisen|luffy|zoro|nami|sanji|rem|ram|emilia|subaru|asuka|rei|shinji|power|makima|denji|frieren|fern|violet evergarden|nezuko|tanjiro|zenitsu|shinobu|rengoku|giyu|mitsuri|yor|anya|saber|artoria|zero two|ichigo|rias|gremory|akeno|koneko|high school dxd|levi|mikasa|eren|albedo|ainz|rimuru|saitama|genos|2b|nier|pikachu|eevee|sonic|mario|luigi|zelda|link|kirby|hololive|nijisanji|gawr gura|touhou|reimu|marisa|bocchi|neko girl|catgirl|kitsune|cel shading|danbooru|pixiv|illustrious|animagine|personagem|desenho animado|estilo anime|fanart)\b/i;
+
+const geminiKeyCooldowns = new Map();
 
 function clampDimension(value, fallback = 1024) {
     const num = Number(value) || fallback;
@@ -121,8 +123,8 @@ async function preparePromptAndMode(prompt) {
     if (!keys.length) {
         return { mode: fallbackMode, animePrompt: original, generalPrompt: original };
     }
-    const configuredModels = config.geminiModel ? [config.geminiModel, config.geminiModelFallback] : [];
-    const models = [...new Set([...configuredModels, 'gemini-2.5-flash-lite', 'gemini-2.5-flash'].filter(Boolean))];
+    const primaryModel = config.geminiModel || 'gemini-2.5-flash-lite';
+    const models = [...new Set([primaryModel, config.geminiModelFallback].filter(m => m && m !== 'gemini-2.5-flash'))];
     const endpoint = config.geminiUrl || 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
     const systemInstruction = [
         'You are an AI image prompt engineer. Convert any user request into a compact valid JSON object with keys: mode, animePrompt, generalPrompt.',
@@ -134,35 +136,45 @@ async function preparePromptAndMode(prompt) {
         'Respond ONLY with raw JSON, no markdown or explanation.'
     ].join(' ');
 
-    const startOffset = Math.floor(Math.random() * keys.length);
-    const orderedKeys = keys.map((_, idx) => keys[(startOffset + idx) % keys.length]);
-    for (let attempt = 0; attempt < Math.min(4, orderedKeys.length + models.length); attempt++) {
-        const apiKey = orderedKeys[attempt % orderedKeys.length];
-        const model = models[Math.min(attempt, models.length - 1)];
-        try {
-            const response = await axios.post(endpoint, {
-                model,
-                messages: [
-                    { role: 'system', content: systemInstruction },
-                    { role: 'user', content: original }
-                ],
-                temperature: 0.2,
-                max_tokens: 450
-            }, {
-                headers: {
-                    Authorization: `Bearer ${apiKey}`,
-                    'Content-Type': 'application/json'
-                },
-                timeout: 8000
-            });
-            const content = response.data?.choices?.[0]?.message?.content;
-            const parsed = parseGeminiPromptJson(content);
-            if (parsed) {
-                console.log(`[ImageHandler] Prompt otimizado (${parsed.mode}): "${parsed.generalPrompt.slice(0, 120)}"`);
-                return parsed;
+    const now = Date.now();
+    const healthyKeys = keys.filter(k => (geminiKeyCooldowns.get(k) || 0) <= now);
+    const orderedKeys = healthyKeys.length ? healthyKeys : keys;
+
+    for (const model of models) {
+        for (const apiKey of orderedKeys.slice(0, 8)) {
+            try {
+                const response = await axios.post(endpoint, {
+                    model,
+                    messages: [
+                        { role: 'system', content: systemInstruction },
+                        { role: 'user', content: original }
+                    ],
+                    temperature: 0.2,
+                    max_tokens: 450
+                }, {
+                    headers: {
+                        Authorization: `Bearer ${apiKey}`,
+                        'Content-Type': 'application/json'
+                    },
+                    timeout: 5500
+                });
+                const content = response.data?.choices?.[0]?.message?.content;
+                const parsed = parseGeminiPromptJson(content);
+                if (parsed) {
+                    console.log(`[ImageHandler] Prompt otimizado (${parsed.mode}): "${parsed.generalPrompt.slice(0, 120)}"`);
+                    return parsed;
+                }
+            } catch (err) {
+                const status = err.response?.status;
+                if (status === 403 || status === 404) {
+                    geminiKeyCooldowns.set(apiKey, Date.now() + 15 * 60000);
+                } else if (status === 429) {
+                    geminiKeyCooldowns.set(apiKey, Date.now() + 2 * 60000);
+                } else {
+                    geminiKeyCooldowns.set(apiKey, Date.now() + 60000);
+                }
+                console.warn(`[ImageHandler] Gemini prompt prep falhou (${model}: ${status || err.message})`);
             }
-        } catch (err) {
-            console.warn(`[ImageHandler] Gemini prompt prep falhou (${model}: ${err.response?.status || err.message})`);
         }
     }
     return { mode: fallbackMode, animePrompt: original, generalPrompt: original };
@@ -377,6 +389,13 @@ async function tryCloudflare(prompts, _negativePrompt, width, height, seed, opti
     throw lastError;
 }
 
+function scaleHordeDimensions(width, height, maxSide = 768) {
+    const scale = Math.min(1, maxSide / Math.max(width, height));
+    const w = Math.max(512, Math.round((width * scale) / 64) * 64);
+    const h = Math.max(512, Math.round((height * scale) / 64) * 64);
+    return { w, h };
+}
+
 async function tryStableHorde(prompts, negativePrompt, width, height, seed, options = {}) {
     const apiKey = config.hordeImageApiKey || '0000000000';
     const isAnime = options.mode === 'character_anime';
@@ -385,35 +404,54 @@ async function tryStableHorde(prompts, negativePrompt, width, height, seed, opti
     const models = isAnime
         ? ['Nova Anime XL', 'Animagine XL', 'MeinaMix', 'Counterfeit', 'Anything v5']
         : ['Z-Image-Turbo', 'Flux.1-Schnell fp8 (Compact)', 'Dreamshaper', 'Deliberate 3.0', 'AlbedoBase XL (SDXL)'];
-    const submitRes = await axios.post('https://stablehorde.net/api/v2/generate/async', {
-        prompt: fullPrompt,
-        params: {
-            sampler_name: 'k_euler_a',
-            cfg_scale: 7,
-            width,
-            height,
-            steps: 22,
-            n: 1
-        },
-        nsfw: Boolean(options.bypassSafety),
-        censor_nsfw: !options.bypassSafety,
-        trusted_workers: false,
-        models
-    }, {
-        headers: {
-            apikey: apiKey,
-            'Client-Agent': 'HikariBot:3.0:Guilhermy',
-            'Content-Type': 'application/json'
-        },
-        timeout: 15000
-    });
-    const jobId = submitRes.data?.id;
+    const initialSize = apiKey === '0000000000' ? scaleHordeDimensions(width, height, 768) : { w: width, h: height };
+    const sizePlans = [
+        { ...initialSize, steps: apiKey === '0000000000' ? 18 : 22 },
+        { w: 512, h: 512, steps: 16 }
+    ];
+    let jobId = null;
+    for (let i = 0; i < sizePlans.length; i++) {
+        const plan = sizePlans[i];
+        try {
+            const submitRes = await axios.post('https://stablehorde.net/api/v2/generate/async', {
+                prompt: fullPrompt,
+                params: {
+                    sampler_name: 'k_euler_a',
+                    cfg_scale: 7,
+                    width: plan.w,
+                    height: plan.h,
+                    steps: plan.steps,
+                    n: 1
+                },
+                nsfw: Boolean(options.bypassSafety),
+                censor_nsfw: !options.bypassSafety,
+                trusted_workers: false,
+                models
+            }, {
+                headers: {
+                    apikey: apiKey,
+                    'Client-Agent': 'HikariBot:3.0:Guilhermy',
+                    'User-Agent': 'Mozilla/5.0',
+                    'Content-Type': 'application/json'
+                },
+                timeout: 15000
+            });
+            jobId = submitRes.data?.id;
+            break;
+        } catch (err) {
+            const isKudos = err.response?.status === 403 && /KudosUpfront|kudos/i.test(JSON.stringify(err.response?.data || ''));
+            if (!isKudos || i === sizePlans.length - 1) throw err;
+        }
+    }
     if (!jobId) throw new Error('Stable Horde não retornou ID do job');
     const maxWaitMs = options.explicitProvider ? 120000 : 60000;
     const deadline = Date.now() + maxWaitMs;
     while (Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 3500));
-        const statusRes = await axios.get(`https://stablehorde.net/api/v2/generate/status/${jobId}`, { timeout: 10000 });
+        const statusRes = await axios.get(`https://stablehorde.net/api/v2/generate/status/${jobId}`, {
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+            timeout: 10000
+        });
         const st = statusRes.data;
         if (st?.faulted) throw new Error('Job falhou no Stable Horde');
         if (st?.done && st.generations?.[0]?.img) {
@@ -428,7 +466,7 @@ async function tryStableHorde(prompts, negativePrompt, width, height, seed, opti
             };
         }
         if (!options.explicitProvider && st?.waiting > 0 && st?.processing === 0 && st?.wait_time > 180 && st?.queue_position > 150) {
-            try { await axios.delete(`https://stablehorde.net/api/v2/generate/status/${jobId}`, { headers: { apikey: apiKey }, timeout: 5000 }); } catch (_) {}
+            try { await axios.delete(`https://stablehorde.net/api/v2/generate/status/${jobId}`, { headers: { apikey: apiKey, 'User-Agent': 'Mozilla/5.0' }, timeout: 5000 }); } catch (_) {}
             throw new Error(`Fila congestionada (${st.queue_position} na frente, ~${st.wait_time}s)`);
         }
     }
@@ -436,25 +474,29 @@ async function tryStableHorde(prompts, negativePrompt, width, height, seed, opti
 }
 
 async function tryPollinations(prompts, negativePrompt, width, height, seed, options = {}) {
-    const model = options.mode === 'character_anime' ? 'flux-anime' : 'flux';
+    const primaryModel = options.mode === 'character_anime' ? 'flux-anime' : 'flux';
+    const modelsToTry = primaryModel === 'flux-anime' ? ['flux-anime', 'flux'] : ['flux'];
     const apiKey = config.pollinationsApiKey || process.env.POLLINATIONS_API_KEY;
     const query = encodeURIComponent(prompts.generalPrompt);
     const negQuery = negativePrompt ? `&negative=${encodeURIComponent(negativePrompt)}` : '';
     const urls = [];
-    if (apiKey) {
+    for (const model of modelsToTry) {
+        if (apiKey) {
+            urls.push({
+                url: `https://gen.pollinations.ai/image/${query}?width=${width}&height=${height}&seed=${seed}&nologo=true&model=${model}${negQuery}`,
+                headers: { Authorization: `Bearer ${apiKey}` },
+                label: `Pollinations (${model})`
+            });
+        }
         urls.push({
-            url: `https://gen.pollinations.ai/image/${query}?width=${width}&height=${height}&seed=${seed}&nologo=true&model=${model}${negQuery}`,
-            headers: { Authorization: `Bearer ${apiKey}` },
+            url: `https://image.pollinations.ai/prompt/${query}?width=${width}&height=${height}&seed=${seed}&nologo=true&model=${model}&safe=${!options.bypassSafety}${negQuery}`,
+            headers: { 'User-Agent': 'Mozilla/5.0' },
             label: `Pollinations (${model})`
         });
     }
-    urls.push({
-        url: `https://image.pollinations.ai/prompt/${query}?width=${width}&height=${height}&seed=${seed}&nologo=true&model=${model}&safe=${!options.bypassSafety}${negQuery}`,
-        headers: { 'User-Agent': 'HikariBot/3.0' },
-        label: `Pollinations (${model})`
-    });
     let lastError;
-    for (const candidate of urls) {
+    for (let i = 0; i < urls.length; i++) {
+        const candidate = urls[i];
         try {
             const res = await axios.get(candidate.url, {
                 headers: candidate.headers,
@@ -470,6 +512,9 @@ async function tryPollinations(prompts, negativePrompt, width, height, seed, opt
             };
         } catch (err) {
             lastError = err;
+            if ([502, 503, 504].includes(err.response?.status) && i < urls.length - 1) {
+                await new Promise(resolve => setTimeout(resolve, 1800));
+            }
         }
     }
     throw lastError;
@@ -498,7 +543,7 @@ async function generateImage(prompt, negativePrompt = '', width = 1024, height =
 
     const autoOrder = prompts.mode === 'character_anime'
         ? ['animagine', 'cloudflare', 'zimage', 'illustrious', 'flux', 'noobai', 'stablehorde', 'pollinations']
-        : ['cloudflare', 'zimage', 'flux', 'animagine', 'illustrious', 'stablehorde', 'pollinations'];
+        : ['cloudflare', 'zimage', 'flux', 'animagine', 'illustrious', 'noobai', 'stablehorde', 'pollinations'];
 
     const explicitProvider = provider !== 'auto' && Boolean(PROVIDERS[provider]);
     const providerIds = explicitProvider ? [provider] : autoOrder;

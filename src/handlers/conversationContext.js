@@ -64,4 +64,29 @@ function limitMentions(content, allowedIds) {
         .replace(/<@&(\d+)>/g, '@cargo');
 }
 
-module.exports = { searchRequest, usableToolReply, limitMentions, profileRequest, isActionPromise };
+function stripHallucinatedFooters(value) {
+    return String(value || '').replace(/^\s*-#\s*⚙️.*$/gm, '').trim();
+}
+
+function isImageRequestPrompt(value) {
+    const text = cleanTopic(value);
+    return /\b(?:ger[ae]|gerar|cri[ae]|criar|desenh[ae]|desenhar|faz|fazer|fa[çc]a)\b.{0,40}\b(?:imagem|imagens|foto|fotos|arte|artes|desenho|ilustra[çc][ãa]o|cen[aá]rio|wallpaper|personagem|casal)\b|\b(?:ger[ae]|gere|desenh[ae])\s+(?:dnv|de\s+novo|novamente|mais\s+uma|outra)\b/iu.test(text);
+}
+
+function isFakeMediaClaim(value) {
+    if (typeof value !== 'string') return false;
+    if (/-#\s*⚙️\s*Gera[çc][ãa]o\s+de\s+imagem/iu.test(value)) return true;
+    const text = stripHallucinatedFooters(value);
+    return /\b(?:gerei|criei|desenhei|fiz)\s+(?:de\s+novo|novamente|outra|a\s+imagem|uma\s+imagem|pra\s+vc|pra\s+voc[êe]|para\s+voc[êe])|\b(?:t[aá]\s+aqui|aqui\s+est[aá]|segue|enviei|mandei)\b.{0,30}\b(?:imagem|arte|desenho|ilustra[çc][ãa]o)\b/iu.test(text);
+}
+
+module.exports = {
+    searchRequest,
+    usableToolReply,
+    limitMentions,
+    profileRequest,
+    isActionPromise,
+    stripHallucinatedFooters,
+    isImageRequestPrompt,
+    isFakeMediaClaim
+};

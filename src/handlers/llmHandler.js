@@ -3,7 +3,15 @@ const { stripPrivateReasoning } = require('./privateReasoning');
 const { publicCommandGuide } = require('./publicCommandGuide');
 const { toolFooter: formatToolFooter, progressEmbed, createNaturalMcpProgress } = require('./mcpPresentation');
 const { readTools, firstTools, buildBatch, readPlan, resultContext, steamPriceDependency } = require('./mcpPlan');
-const { searchRequest, usableToolReply, limitMentions, isActionPromise } = require('./conversationContext');
+const {
+    searchRequest,
+    usableToolReply,
+    limitMentions,
+    isActionPromise,
+    stripHallucinatedFooters,
+    isImageRequestPrompt,
+    isFakeMediaClaim
+} = require('./conversationContext');
 const axios = require('axios');
 const cheerio = require('cheerio');
 const fs = require('fs');
@@ -13,7 +21,8 @@ const { AttachmentBuilder, EmbedBuilder, MessageFlags, ActionRowBuilder, StringS
 const { acquireMediaRequest, formatMediaError } = require('./youtubeAudioHandler');
 const { deliverMediaLink, deliverMusicResult, musicOptions, musicActivityEmbed } = require('./mediaReply');
 const { searchGames, getTorrentOrMagnet, createPaginationComponents, normalizeString } = require('./gameHandler');
-const { generateImage, formatImageModelLabel } = require('./imageHandler');
+const imageHandler = require('./imageHandler');
+const { formatImageModelLabel } = imageHandler;
 const { getSteamGameInfo } = require('./steamHandler');
 const { convertCurrency, formatCurrencyNumber, parseCurrencyQuery, normalizeCurrency } = require('./currencyHandler');
 const { handleMusicSearchAndDownload } = require('./deezerMusicHandler');
@@ -1649,7 +1658,7 @@ ${prompt}
             if (!result || !result.text || result.text.trim().length === 0) throw new Error('Resposta vazia');
             console.log(`[IA] Sucesso! Provedor: ${result.modelName} (${providerDurationMs}ms)`);
             if (!options.restrictedSystemPrompt) console.log(`[IA] Prompt completo:\n${finalPrompt}`);
-            result.text = stripThinking(result.text);
+            result.text = stripHallucinatedFooters(stripThinking(result.text));
             if (!result.text) throw new Error('Resposta vazia após remoção de thinking block');
             let finalOutput = result.text.trim();
             const cleanModelName = result.modelName.replace(/\(Stream\)$/, '').trim();
@@ -1714,6 +1723,8 @@ async function executeAgentLoop(initialTools, initialThought, prompt, channelId,
     const collectedFiles = [];
     const temporaryImages = [];
     const executedToolsList = [];
+    let imageRequested = false;
+    let imageSucceeded = false;
     let creatorFeedback;
     let voiceSpokenText = null;
     let synthesizedText = null;
@@ -1891,12 +1902,14 @@ ${result.formatted.slice(0, 16000)}` : result.message);
                     voiceSpokenText = item.args?.text || item.args?.texto || item.args?.content || true;
                     collectedResults.push(`[Nota de Voz]: Mensagem de áudio complementar solicitada.`);
                 } else if (item.tool === 'generate_image') {
+                    imageRequested = true;
                     const imgPrompt = item.args?.prompt || '';
                     const imgNeg = item.args?.negative_prompt || '';
                     const width = Math.min(item.args?.width || 1024, 1280);
                     const height = Math.min(item.args?.height || 1024, 1280);
-                    const imgData = await generateImage(imgPrompt, imgNeg, width, height);
+                    const imgData = await imageHandler.generateImage(imgPrompt, imgNeg, width, height);
                     if (imgData && (imgData.imageUrl || imgData.localFilePath)) {
+                        imageSucceeded = true;
                         const imgEmbed = new EmbedBuilder()
                             .setColor(0x7C3AED)
                             .setTitle('🎨 Imagem Gerada')
@@ -1914,7 +1927,7 @@ ${result.formatted.slice(0, 16000)}` : result.message);
                         collectedEmbeds.push(imgEmbed);
                         collectedResults.push(`[Geração de Imagem]: Imagem gerada com sucesso para o prompt: "${imgPrompt}".`);
                     } else {
-                        collectedResults.push(`[Geração de Imagem]: Falha ao gerar imagem.`);
+                        collectedResults.push(`[Geração de Imagem]: FALHOU — nenhuma imagem foi gerada nem enviada. É PROIBIDO dizer que gerou ou enviou imagem.`);
                     }
                 } else {
                     collectedResults.push(`Ferramenta ${item.tool} indisponível nesta etapa.`);
@@ -1942,6 +1955,14 @@ ${result.formatted.slice(0, 16000)}` : result.message);
 
         if (memoryOutcomes.length && memoryOutcomes.length === collectedResults.length) {
             synthesizedText = memoryOutcomes.join('\n');
+            break;
+        }
+
+        if (imageRequested && !imageSucceeded && collectedFiles.length === 0 && collectedEmbeds.length === 0 && collectedResults.length <= 1) {
+            synthesizedText = '❌ Não consegui gerar a imagem agora porque os geradores estão sem cota ou temporariamente indisponíveis. Tente novamente em alguns minutos!';
+            for (let idx = executedToolsList.length - 1; idx >= 0; idx--) {
+                if (executedToolsList[idx] === 'generate_image') executedToolsList.splice(idx, 1);
+            }
             break;
         }
 
@@ -2006,6 +2027,9 @@ Responda APENAS com texto puro diretamente ao usuário. NÃO use ferramentas, N�
             : 'Não consegui concluir o pedido com as ferramentas disponíveis.');
     }
 
+    if (imageRequested && !imageSucceeded && isFakeMediaClaim(synthesizedText)) {
+        synthesizedText = '❌ Não consegui gerar a imagem agora porque os geradores estão sem cota ou temporariamente indisponíveis. Tente novamente em alguns minutos!';
+    }
     synthesizedText = creatorFeedback
         ? [synthesizedText?.slice(0, 1050),creatorFeedback.reply].filter(Boolean).join('\n\n')
         : synthesizedText.slice(0, 1650);
@@ -2462,8 +2486,11 @@ Como o projeto é open-source, você pode hospedar sua própria versão e ter co
         let processedResponse = rawResponse;
         if (!options.radioMode && !options.disableTools) {
             const rawHasJson = /\{[\s\S]*\}/.test(rawResponse);
-            if (dispatchExplicitly && isActionPromise(readPlan(rawResponse).text)) {
-                const retry = await generateResponse(`${routingPrompt}\n\nRevise a intenção do pedido original. Se a pessoa pediu uma ação concreta e os dados estão presentes, retorne a chamada da ferramenta. Se a pessoa quer orientação, responda em texto com a instrução. Se faltar dado indispensável, faça uma pergunta curta. Entregue a ação, a explicação ou a pergunta, sem prometer fazer depois.`, channelId, {
+            const candidatePlan = readPlan(rawResponse);
+            const rawTextCheck = stripHallucinatedFooters(candidatePlan.text || '');
+            const fakeImageReply = isImageRequestPrompt(options.searchPrompt || prompt) && isFakeMediaClaim(rawTextCheck);
+            if (dispatchExplicitly && !candidatePlan.tools && (isActionPromise(rawTextCheck) || fakeImageReply)) {
+                const retry = await generateResponse(`${routingPrompt}\n\nRevise a intenção do pedido original. Se a pessoa pediu uma ação concreta (como gerar imagem) e os dados estão presentes, retorne a chamada JSON da ferramenta em vez de afirmar em texto que já executou. Se a pessoa quer orientação, responda em texto com a instrução. Se faltar dado indispensável, faça uma pergunta curta. Entregue a ação, a explicação ou a pergunta, sem prometer fazer depois nem fingir execução.`, channelId, {
                     ...options, userId, guildId: options.guildId || guildId, allowSearch: false
                 });
                 const plan = readPlan(retry);
@@ -2978,7 +3005,7 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
                         if (presentation) presentation.mark('generate_image');
                         else await unifiedReply(null, [], [], [progressEmbed(['generate_image'])]);
                         try {
-                            const imageData = await generateImage(imagePrompt, imageNegative, width, height);
+                            const imageData = await imageHandler.generateImage(imagePrompt, imageNegative, width, height);
                             if (imageData && (imageData.imageUrl || imageData.localFilePath)) {
                                 let hikariComment = 'olha, ficou bem interessante isso daí...';
                                 try {
@@ -3199,9 +3226,13 @@ Responda APENAS com texto (NÃO USE JSON/TOOLS AGORA). Seja direto e informativo
             console.error('[TOOL_EXECUTION_ERROR]', e);
         }
         if (processedResponse) {
-            processedResponse = stripThinking(processedResponse);
-            if (!options.disableTools && !options.radioMode && !options.hybridMode && isActionPromise(processedResponse)) {
-                processedResponse = 'Não consegui executar essa ação nesta resposta.';
+            processedResponse = stripHallucinatedFooters(stripThinking(processedResponse));
+            if (!options.disableTools && !options.radioMode && !options.hybridMode) {
+                if (isActionPromise(processedResponse)) {
+                    processedResponse = 'Não consegui executar essa ação nesta resposta.';
+                } else if (isImageRequestPrompt(options.searchPrompt || prompt) && isFakeMediaClaim(processedResponse)) {
+                    processedResponse = '⚠️ Não consegui acionar a geração de imagem agora. Tente novamente ou use `/ia_imagem`.';
+                }
             }
         }
         if (processedResponse && (processedResponse.includes('[Tool Use:') || thoughtLeakRegex.test(processedResponse))) {
