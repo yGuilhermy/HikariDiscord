@@ -268,7 +268,7 @@ function hookConsole() {
     if (isHooked) return;
     isHooked = true;
     installConsole((level, args, method) => {
-        if (method === 'error') captureError(CATEGORIES.ERROR, args.find(value => value instanceof Error));
+        if (method === 'error') captureError(CATEGORIES.ERROR, undefined, 'console.error', undefined, undefined, args);
         const text = effort() === 2 ? cleanLegacyTags(cleanString(detailed(args))) : '';
         const prefix = typeof args[0] === 'string' ? args[0].match(/^\[[^\]]{1,32}\]/)?.[0] || '' : '';
         const category = level === 'ERROR' ? CATEGORIES.ERROR : level === 'WARN' ? CATEGORIES.WARN : detectCategory(prefix);
@@ -276,8 +276,8 @@ function hookConsole() {
     });
 }
 
-function captureError(category, error, operation, status, eventName) {
-    errorReporter?.capture({area:category.tag,error,operation,status,eventName,fallbackStack:new Error().stack});
+function captureError(category, error, operation, status, eventName, args) {
+    errorReporter?.capture({area:category.tag,error,operation,status,eventName,args,fallbackStack:new Error().stack});
 }
 
 function init(url, alertOptions) {
@@ -383,7 +383,7 @@ const logger = {
         } else if (error) {
             msg = `${message}: ${typeof error === 'object' ? JSON.stringify(error) : error}`;
         }
-        captureError(cat, error);
+        captureError(cat, error, undefined, undefined, undefined, [message]);
         enqueueLog(cat, 'ERROR', msg, stack);
     }
 };

@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const axios = require('axios');
+const {collectError} = require('./errorDetails');
 
 const MAX_BYTES = 1024 * 1024;
 const FILE_COUNT = 5;
@@ -42,6 +43,7 @@ const reasons = {
 };
 
 const operations = {
+    'console.error': 'Erro registrado pelo console',
     fatal: 'Inicialização ou execução',
     login: 'Login no Discord',
     'event-handler': 'Processamento de evento do Discord',
@@ -56,34 +58,11 @@ const eventNames = new Set([
     'guildMemberRemove', 'voiceStateUpdate', 'presenceUpdate', 'error'
 ]);
 
-const errorNames = new Set([
-    'Error','TypeError','RangeError','ReferenceError','SyntaxError','AggregateError',
-    'AxiosError','AbortError','DiscordAPIError','HTTPError','DiscordjsError'
-]);
-
-function findOrigins(...stacks) {
-    const frames = new Set();
-    for (const stack of stacks) {
-        for (const line of String(stack || '').split('\n').slice(1, 16)) {
-            const match = line.match(/(?:\(|\s)([^\s()]+):(\d+):(\d+)\)?$/);
-            if (!match) continue;
-            const relative = path.relative(PROJECT_ROOT, match[1]).replace(/\\/g, '/');
-            if (!/^(?:index\.js|src\/[a-zA-Z0-9_./-]+\.[cm]?js)$/.test(relative)) continue;
-            if (relative.split('/').includes('..') || /^src\/utils\/(?:errorAlerts|logPolicy|logger)\.js$/.test(relative)) continue;
-            frames.add(relative + ':' + match[2] + ':' + match[3]);
-            if (frames.size === 3) return [...frames];
-        }
-    }
-    return [...frames];
-}
-
-function describeError({ area, operation, eventName, error, status, fallbackStack }, now = Date.now()) {
-    const kind = errorNames.has(error?.name) ? error.name : 'Error';
-    const candidateCode = String(error?.code ?? error?.cause?.code ?? '');
-    const code = Object.hasOwn(reasons, candidateCode) ? candidateCode : undefined;
-    const candidateStatus = Number(status ?? error?.status ?? error?.response?.status);
-    const http = Number.isInteger(candidateStatus) && candidateStatus >= 400 && candidateStatus <= 599 ? candidateStatus : undefined;
-    const stack = findOrigins(error?.stack, fallbackStack);
+function describeError({ area, operation, eventName, error, args, status, fallbackStack }, now, token) {
+    const {frames, ...details} = collectError({error,args,fallbackStack,root:PROJECT_ROOT,secrets:token ? [token] : []});
+    const {code} = details;
+    const candidateStatus = Number(status ?? details.http);
+    const http = Number.isInteger(candidateStatus) && candidateStatus >= 100 && candidateStatus <= 599 ? candidateStatus : undefined;
     const action = operations[operation] || 'Execução da operação';
     const name = eventNames.has(eventName) ? eventName : '';
     return {
@@ -92,13 +71,11 @@ function describeError({ area, operation, eventName, error, status, fallbackStac
         level:'error',
         area,
         operation:name ? action + ' · ' + name : action,
-        type:kind,
-        ...(code ? {code} : {}),
-        ...(http ? {http} : {}),
-        reason:code ? reasons[code] : http ? 'O serviço remoto retornou HTTP ' + http + '.'
-            : 'A operação lançou uma exceção. Use a origem abaixo para localizar a causa.',
-        origin:stack[0] || 'Origem indisponível',
-        stack
+        ...details,
+        http,
+        reason:(Object.hasOwn(reasons,code) && reasons[code]) || (http ? 'O serviço remoto retornou HTTP '+http+'.' : undefined),
+        origin:details.origin || 'Origem indisponível',
+        stack:frames
     };
 }
 
@@ -125,13 +102,19 @@ function appendLocalError(directory, record, maxBytes) {
 
 function buildDiscordErrorMessage(record, ownerId, test = false) {
     const owner = snowflake(ownerId);
+    const field = (name,value,inline = false) => value ? {name,value:value.length > 500 ? value.slice(0,499)+'…' : value,inline} : null;
     const fields = [
-        {name:'Componente',value:record.area,inline:true},
-        {name:'Tipo',value:[record.type,record.code,record.http && 'HTTP '+record.http].filter(Boolean).join(' · '),inline:true},
-        {name:'Operação',value:record.operation,inline:false},
-        {name:'Origem',value:record.origin,inline:false},
-        {name:'Motivo técnico',value:record.reason,inline:false}
-    ];
+        field('Componente',record.area,true),
+        field('Tipo',[record.type,record.code,record.http && 'HTTP '+record.http].filter(Boolean).join(' · '),true),
+        field('Operação',record.operation),
+        field('Mensagem',record.message || record.reason || 'Sem mensagem registrada.'),
+        field('Contexto',record.context || (record.message ? record.reason : undefined)),
+        field('Serviço',[record.method,record.host].filter(Boolean).join(' '),true),
+        field('Resposta do serviço',[record.remoteCode,record.remoteMessage].filter(Boolean).join(' · ')),
+        field('Causa',[record.cause?.code,record.cause?.message || record.errors?.[0]?.message].filter(Boolean).join(' · ')),
+        field('Origem',record.origin),
+        field('Rastro de execução',record.stack?.slice(0,6).join('\n'))
+    ].filter(Boolean);
     return {
         ...(owner ? {content:'<@'+owner+'>'} : {}),
         allowed_mentions:{parse:[],users:owner ? [owner] : []},
@@ -141,7 +124,7 @@ function buildDiscordErrorMessage(record, ownerId, test = false) {
             color:test ? 0x5865f2 : 0xe25353,
             fields,
             timestamp:record.at,
-            footer:{text:'Incidente '+record.id+' · log-err-00.log'}
+            footer:{text:'Incidente '+record.id+' · logs/log-err-*.log'}
         }]
     };
 }
@@ -167,7 +150,7 @@ function createErrorReporter({
 
     function capture(input) {
         const time = now();
-        const record = describeError(input,time);
+        const record = describeError(input,time,token);
         try { appendLocalError(directory,record,maxBytes); }
         catch {
             if (time - lastLocalWarning >= WINDOW_MS) {
